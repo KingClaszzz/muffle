@@ -8,12 +8,14 @@ A BNB Chain testnet wallet that sends every network request through the Nym mixn
 
 Built for the BNB Chain Privacy Hackathon, Nym track. Testnet only: BSC testnet (97) and opBNB testnet (5611).
 
+Live: [muffle-mu.vercel.app](https://muffle-mu.vercel.app). Whitepaper: [docs/WHITEPAPER.md](docs/WHITEPAPER.md).
+
 ## What is different
 
 A wallet that "uses Nym" is easy to claim and hard to check. Muffle is built so each claim can be checked by someone who does not trust us.
 
 - **No silent fallback.** If the tunnel is down, requests wait and then fail. Nothing retries over the clearnet. A test fails the build if any file outside `src/core/net.ts` calls a network API (the leak test and its guard are the two allowed exceptions, and they exist to be blocked).
-- **The exit is confirmed, not assumed.** Comparing two IP addresses only shows they differ. Muffle also looks the exit address up in nym-api and names the Nym node that owns it, as Nym's integration guide asks. All 11 exits we checked so far were registered Nym exit gateways.
+- **The exit is confirmed, not assumed.** Comparing two IP addresses only shows they differ. Muffle also looks the exit address up in nym-api and names the Nym node that owns it, as Nym's integration guide asks. All 12 exits we checked so far were registered Nym exit gateways.
 - **Proof from records Muffle does not write.** The browser's Resource Timing record, a Chrome NetLog of a full session, and Node's own socket events (TCP and UDP). A direct request from the page or the CLI would show up in them; the limits of each are listed below and in the report.
 - **A leak test anyone can press.** The wallet tries seven ways to reach the BSC RPC directly, through the guard and around it. CSP blocks all seven.
 - **Your existing wallet can use it.** `muffle rpc` serves JSON-RPC on 127.0.0.1 through the mixnet. We sent a transaction from MetaMask this way. Foundry and agents can use the same endpoint.
@@ -109,7 +111,7 @@ npm run muffle -- report --runs 5 --baseline --send
 - Keys are encrypted with the user's password (PBKDF2-SHA256, 600,000 iterations, AES-GCM) and stay in the browser.
 - No server, database, analytics, third-party fonts or scripts.
 
-The full design, flow table and threat model are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The whitepaper, [docs/WHITEPAPER.md](docs/WHITEPAPER.md), explains the problem, threat model, design, verification and results in one place, with the code it relies on. The design notes and flow table are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Contracts
 

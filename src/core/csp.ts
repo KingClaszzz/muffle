@@ -1,5 +1,5 @@
 // The browser's enforcement layer. The routed hosts are not in connect-src, so the browser refuses any direct connection
-// to them whatever code tries it. vercel.json and `muffle serve` send this same header (test/csp.test.ts checks).
+// to them whatever code tries it. vercel.json and `muffle serve` send this same header (test/static.test.ts checks).
 
 export const CSP = [
   "default-src 'self'",

@@ -406,6 +406,7 @@ select.input {
 .hero {
   position: relative;
   height: clamp(640px, 100svh, 900px);
+  overflow: clip; /* the lane drifts down on scroll and must not cover the next section */
 }
 
 .hero > .lane {
@@ -751,6 +752,159 @@ select.input {
   to {
     transform: none;
     opacity: 1;
+  }
+}
+
+/* Load: the headline comes in word by word, then the sentence and the actions. Plays once per visit. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero h1 .word {
+    display: inline-block;
+    animation: word-in 560ms var(--ease-out) both;
+    animation-delay: calc(120ms + var(--i) * 70ms);
+  }
+  .hero-sub {
+    animation: word-in 560ms var(--ease-out) 560ms both;
+  }
+  .hero-actions {
+    animation: word-in 560ms var(--ease-out) 640ms both;
+  }
+}
+
+@keyframes word-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+  }
+}
+
+/* The two calls to action follow the pointer by a few pixels (set in Landing.tsx), and settle back. */
+.mag {
+  transition:
+    translate 240ms var(--ease-out),
+    transform 100ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Parallax: as the hero scrolls away the lane drifts down, so it moves slower than the text over it. */
+    .hero > .lane {
+      animation: drift linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 100svh;
+    }
+  }
+}
+
+@keyframes drift {
+  to {
+    transform: translateY(22svh);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Each flow row rises as it reaches the screen, so the table fills in from the top. */
+    .row-in {
+      animation: row-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+    /* The net.ts excerpt prints a line at a time, in twenty hard steps, like a terminal. The <pre> scrolls
+       sideways, so view() inside it would follow that scroll; the timeline is named on the <pre> instead. */
+    .proof-code {
+      view-timeline: --code block;
+    }
+    .print {
+      display: block;
+      animation: print steps(20, end) both;
+      animation-timeline: --code;
+      animation-range: entry 40% cover 45%;
+    }
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@keyframes print {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+/* Wallet: panels come in one after another when the wallet opens. */
+@media (prefers-reduced-motion: no-preference) {
+  .app-grid .panel {
+    animation: panel-in 420ms var(--ease-out) both;
+  }
+  .app-grid .col > :nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .app-grid .col > :nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .app-grid .col > :nth-child(4) {
+    animation-delay: 180ms;
+  }
+  .app-grid .col > :nth-child(n + 5) {
+    animation-delay: 240ms;
+  }
+  /* A balance that changed ticks down into place in green, then settles to white. */
+  .bal-amount {
+    animation: tick 700ms var(--ease-out) both;
+  }
+  /* A new request row slides in from above the log. */
+  .row-new {
+    animation: row-new 240ms var(--ease-out) both;
+  }
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes tick {
+  from {
+    color: var(--green);
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes row-new {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* Reduced motion keeps the entrances as plain fades, without movement. */
+@media (prefers-reduced-motion: reduce) {
+  .hero h1,
+  .app-grid .panel,
+  .row-new {
+    animation: fade 300ms ease both;
+  }
+  .mag {
+    translate: none !important;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
   }
 }
 

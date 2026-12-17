@@ -604,7 +604,10 @@ function Account({ account, ready }: { account: LocalAccount; ready: boolean }) 
               {bal ? (
                 bal[c].map((b) => (
                   <div className="bal-row" key={b.symbol}>
-                    <span className="bal-amount">{fmt(b.formatted)}</span>
+                    {/* Keyed by value, so a changed balance mounts again and runs its tick. */}
+                    <span className="bal-amount" key={b.formatted}>
+                      {fmt(b.formatted)}
+                    </span>
                     <span className="bal-unit">{b.symbol}</span>
                   </div>
                 ))
@@ -940,7 +943,7 @@ function Requests() {
           </thead>
           <tbody>
             {recent.map((e) => (
-              <tr key={e.id}>
+              <tr key={e.id} className="row-new">
                 <td className="num">{new Date(e.at).toLocaleTimeString([], { hour12: false })}</td>
                 <td>
                   <span className={e.route === 'mixnet' ? 'c-green' : 'c-yellow'}>{e.route === 'mixnet' ? 'Mixnet' : 'Direct'}</span> {e.rpc?.join(', ') ?? 'GET'}

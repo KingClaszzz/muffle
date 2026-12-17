@@ -397,6 +397,20 @@ The cabinet's screen: requests fly down a 3D lane through five gates.
 - **Placements:** on the landing the lane is full-bleed, with the vanishing point 72% across and the horizon at 42% (centre and 30% under 760px), replaying recorded requests every 640ms at their real duration. In the wallet it is a 304px (38 modules) lane with a 2px Dotted Rule border and a centred vanishing point, showing live requests.
 - **Reduced motion:** the floor stops, sprites park at the exit gate, and the canvas only redraws while sprites exist. It also stops drawing when it is off screen or the tab is hidden.
 
+## Motion
+
+Motion explains where something came from or confirms that something changed. Every curve is the ease-out token, cubic-bezier(0.23, 1, 0.32, 1). Only `transform`, `translate`, `opacity` and `clip-path` move.
+
+- **Headline:** on load the hero headline comes in word by word (560ms each, 70ms apart), then the sentence and the actions. Once per visit.
+- **Parallax:** while the hero scrolls away, the lane drifts down 22svh, so it moves slower than the text over it. Scroll-driven, so it costs no script.
+- **Rows and panels:** flow table rows rise 16px as each reaches the screen; landing proof panels tip up from the floor (`rise`). Driven by the scroll position, so the stagger comes from the layout, not from timers.
+- **Print:** the net.ts excerpt is revealed top to bottom in twenty hard steps, like a terminal printing. The timeline is named on the `<pre>`, because the `<pre>` scrolls sideways.
+- **Magnetic actions:** the landing's two calls to action follow a fine pointer by at most 3px across and 2px down, through `translate`, so the 2px press still works. Only those buttons; wallet controls never move.
+- **Wallet entrance:** panels come in 12px from below, 60ms apart, when the wallet opens. A balance that changed ticks down 4px in green and settles to white. A new request row slides in 6px from above.
+- **Reduced motion:** entrances become plain fades; parallax, print, rows, tilt and magnetic movement are off.
+
+Rejected on purpose: animated gradients, liquid page transitions, morphing blobs and floating objects. They break the Flat Cabinet Rule.
+
 ## Do's and Don'ts
 
 ### Do:

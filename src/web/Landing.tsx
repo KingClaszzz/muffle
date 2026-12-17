@@ -1,6 +1,6 @@
 import { CHAINS } from '../core/chains';
 import { FLOWS, flow } from '../core/flows';
-import { useEffect, type ReactNode } from 'react';
+import { Fragment, useEffect, type CSSProperties, type ReactNode } from 'react';
 import { ROUTED_HOSTS } from '../core/flows';
 import type { BypassRow } from '../core/report';
 import { coldRange, door, leak, netlog, onchain, replay, report, runDate, scores, seconds, short } from './data';
@@ -57,7 +57,24 @@ export function Landing() {
         el.removeEventListener('pointerleave', leave);
       };
     });
-    return () => offs.forEach((off) => off());
+    // The two calls to action lean a few pixels toward the pointer. `translate` is separate from `transform`, so the
+    // 2px press still works.
+    const mags = [...document.querySelectorAll<HTMLElement>('.mag')].map((el) => {
+      const move = (e: PointerEvent) => {
+        const r = el.getBoundingClientRect();
+        const x = ((e.clientX - r.left) / r.width - 0.5) * 6;
+        const y = ((e.clientY - r.top) / r.height - 0.5) * 4;
+        el.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+      };
+      const leave = () => (el.style.translate = '');
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerleave', leave);
+      return () => {
+        el.removeEventListener('pointermove', move);
+        el.removeEventListener('pointerleave', leave);
+      };
+    });
+    return () => [...offs, ...mags].forEach((off) => off());
   }, []);
 
   return (
@@ -102,13 +119,21 @@ export function Landing() {
             </div>
           </div>
           <div className="hero-copy">
-            <h1>Send BNB without sending your IP</h1>
+            <h1>
+              {'Send BNB without sending your IP'.split(' ').map((w, i) => (
+                <Fragment key={i}>
+                  <span className="word" style={{ '--i': i } as CSSProperties}>
+                    {w}
+                  </span>{' '}
+                </Fragment>
+              ))}
+            </h1>
             <p className="hero-sub">RPCs and price feeds see a Nym exit, never your IP.</p>
             <div className="hero-actions">
-              <a className="btn btn-primary" href="/wallet">
+              <a className="btn btn-primary mag" href="/wallet">
                 Open the wallet
               </a>
-              <a className="btn" href="#routes">
+              <a className="btn mag" href="#routes">
                 See the routes
               </a>
             </div>
@@ -147,7 +172,7 @@ export function Landing() {
             </thead>
             <tbody>
               {FLOWS.map((f) => (
-                <tr key={f.id}>
+                <tr key={f.id} className="row-in">
                   <td>{f.name}</td>
                   <td className="mono">
                     {f.hosts.map((h) => (
@@ -254,13 +279,15 @@ export function Landing() {
                   </span>
                 </figcaption>
                 <pre className="code proof-code" tabIndex={0} aria-label="src/core/net.ts excerpt">
-                  {door.map((l) => (
-                    <span key={l.n} className="ln">
-                      <i aria-hidden="true">{l.n}</i>
-                      {paint(l.text)}
-                      {'\n'}
-                    </span>
-                  ))}
+                  <span className="print">
+                    {door.map((l) => (
+                      <span key={l.n} className="ln">
+                        <i aria-hidden="true">{l.n}</i>
+                        {paint(l.text)}
+                        {'\n'}
+                      </span>
+                    ))}
+                  </span>
                 </pre>
                 <p className="small muted">
                   Every request in Muffle goes through one of these two functions. With no tunnel, <span className="mono">routed()</span> waits and then fails; it never
@@ -365,7 +392,7 @@ export function Landing() {
         <section className="close" aria-labelledby="close-h">
           <h2 id="close-h">Insert a key to start</h2>
           <p className="muted">Testnet only. Your key is encrypted on this device. No server, no account, no analytics.</p>
-          <a className="btn btn-primary" href="/wallet">
+          <a className="btn btn-primary mag" href="/wallet">
             Open the wallet
           </a>
         </section>
@@ -373,6 +400,12 @@ export function Landing() {
         <footer className="footer">
           <span>Muffle, a BNB Chain testnet wallet built for the BNB Chain Privacy Hackathon, Nym track.</span>
           <nav aria-label="Elsewhere">
+            <a href="https://github.com/KingClaszzz/muffle/blob/main/docs/WHITEPAPER.md" target="_blank" rel="noreferrer">
+              Whitepaper
+            </a>
+            <a href="https://github.com/KingClaszzz/muffle" target="_blank" rel="noreferrer">
+              Source
+            </a>
             <a href="https://nym.com" target="_blank" rel="noreferrer">
               Nym
             </a>
