@@ -1,0 +1,18 @@
+{
+  "at": "2026-12-16, about 04:20 UTC",
+  "browser": "Chrome 158.0.8127.109, headless, driven by puppeteer-core",
+  "page": "production build served by `muffle serve` on 127.0.0.1:4173, with the CSP header",
+  "target": "bsc-testnet-rpc.publicnode.com (a routed host)",
+  "tunnel": { "setupMs": 35787, "exitIp": "188.93.140.71", "bscBlock": 148745877 },
+  "violationsBeforeTest": 0,
+  "results": [
+    { "path": "fetch", "guard": "blocked", "csp": "blocked", "directive": "connect-src" },
+    { "path": "XMLHttpRequest", "guard": "blocked", "csp": "blocked", "directive": "connect-src" },
+    { "path": "WebSocket", "guard": "blocked", "csp": "blocked", "directive": "connect-src" },
+    { "path": "EventSource", "guard": "blocked", "csp": "blocked", "directive": "connect-src" },
+    { "path": "sendBeacon", "guard": "blocked", "csp": "blocked", "directive": "connect-src" },
+    { "path": "image", "guard": "not covered", "csp": "blocked", "directive": "img-src" },
+    { "path": "script tag", "guard": "not covered", "csp": "blocked", "directive": "script-src-elem" }
+  ],
+  "hostsRequestedByPage": ["127.0.0.1:4173", "validator.nymtech.net", "bsc-testnet-rpc.publicnode.com (4 attempts seen by the DevTools protocol; every leak path fired a matching CSP violation)"]
+}

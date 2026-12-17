@@ -1,0 +1,90 @@
+{
+  "what": "Every origin the browser opened a connection to during one full wallet session, from a Chrome NetLog. Requests routed through the mixnet travel inside the gateway WebSocket, so their hosts must not appear here.",
+  "browser": "Chrome 158, headless, driven by puppeteer-core",
+  "at": "2026-12-16T06:46:34.417Z",
+  "session": "muffle serve on 127.0.0.1:4173; create, lock, unlock and remove a wallet; import the test key; balances and price; send MTT on BSC testnet; send tBNB on opBNB testnet; mint MTT; bridge; on-chain history; leak test; Reveal; New exit (a second tunnel)",
+  "origins": [
+    {
+      "origin": "http://127.0.0.1:4173",
+      "kind": "page host (muffle serve)",
+      "netlogEvents": 150
+    },
+    {
+      "origin": "http://clients2.google.com",
+      "kind": "Chrome's own services, not the page",
+      "netlogEvents": 4
+    },
+    {
+      "origin": "http://edgedl.me.gvt1.com",
+      "kind": "Chrome's own services, not the page",
+      "netlogEvents": 4
+    },
+    {
+      "origin": "https://accounts.google.com",
+      "kind": "Chrome's own services, not the page",
+      "netlogEvents": 4
+    },
+    {
+      "origin": "https://api4.ipify.org",
+      "kind": "direct echo, after the user agreed (Reveal)",
+      "netlogEvents": 4
+    },
+    {
+      "origin": "https://content-autofill.googleapis.com",
+      "kind": "Chrome's own services, not the page",
+      "netlogEvents": 24
+    },
+    {
+      "origin": "https://csp.withgoogle.com",
+      "kind": "Chrome's own services, not the page",
+      "netlogEvents": 2
+    },
+    {
+      "origin": "https://passwordsleakcheck-pa.googleapis.com",
+      "kind": "Chrome's own services, not the page",
+      "netlogEvents": 4
+    },
+    {
+      "origin": "https://update.googleapis.com",
+      "kind": "Chrome's own services, not the page",
+      "netlogEvents": 40
+    },
+    {
+      "origin": "https://validator.nymtech.net",
+      "kind": "Nym API, direct by design (gateway list)",
+      "netlogEvents": 97
+    },
+    {
+      "origin": "https://www.google.com",
+      "kind": "Chrome's own services, not the page",
+      "netlogEvents": 13
+    },
+    {
+      "origin": "https://www.gstatic.com",
+      "kind": "Chrome's own services, not the page",
+      "netlogEvents": 4
+    },
+    {
+      "origin": "wss://nym-exit.jp-node1.oceanus.li:9001",
+      "kind": "Nym entry gateway, direct by design (the mixnet connection)",
+      "netlogEvents": 6
+    },
+    {
+      "origin": "wss://stake-16.turquoiselab.io:9001",
+      "kind": "Nym entry gateway, direct by design (the mixnet connection)",
+      "netlogEvents": 6
+    }
+  ],
+  "routedHostsChecked": [
+    "api.country.is",
+    "api.ipify.org",
+    "bsc-testnet-dataseed.bnbchain.org",
+    "bsc-testnet-rpc.publicnode.com",
+    "bsc-testnet.bnbchain.org",
+    "data-api.binance.vision",
+    "opbnb-testnet-rpc.bnbchain.org",
+    "opbnb-testnet.publicnode.com"
+  ],
+  "routedHostsContactedDirectly": [],
+  "verdict": "PASS"
+}

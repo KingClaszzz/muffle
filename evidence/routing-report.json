@@ -1,0 +1,198 @@
+{
+  "runtime": "Node 22.24.0 (win32)",
+  "mixFetch": "3.1.2",
+  "at": "2026-12-16T09:51:07.373Z",
+  "setupMs": 36756,
+  "firstRequestMs": 12342,
+  "requests": {
+    "echo": 6,
+    "geo": 1,
+    "nym-topology": 1,
+    "bsc-read": 13,
+    "opbnb-read": 12,
+    "price": 5,
+    "bsc-send": 4,
+    "opbnb-send": 2,
+    "echo-direct": 1
+  },
+  "sourceIp": {
+    "mixnet": "128.127.180.238",
+    "exitCountry": "BE",
+    "exitNode": {
+      "nodeId": 2769,
+      "hostname": "stake-07.turquoiselab.io",
+      "exitIpr": true
+    },
+    "direct": "203.0.113.7"
+  },
+  "bypass": {
+    "mechanism": "Node `diagnostics_channel`, channels `net.client.socket` and `udp.socket`, subscribed before the tunnel starts. Hosts seen in the setup phase are the tunnel; any other host in the app phase is a bypass.",
+    "rows": [
+      {
+        "phase": "setup",
+        "host": "validator.nymtech.net:443",
+        "connections": 3
+      },
+      {
+        "phase": "setup",
+        "host": "nym-exit.ua19.bhsysmx.st:9001",
+        "connections": 2
+      },
+      {
+        "phase": "app",
+        "host": "validator.nymtech.net:443",
+        "connections": 1
+      },
+      {
+        "phase": "baseline",
+        "host": "bsc-testnet-rpc.publicnode.com:443",
+        "connections": 1
+      },
+      {
+        "phase": "baseline",
+        "host": "opbnb-testnet.publicnode.com:443",
+        "connections": 1
+      },
+      {
+        "phase": "baseline",
+        "host": "data-api.binance.vision:443",
+        "connections": 1
+      },
+      {
+        "phase": "baseline",
+        "host": "api.ipify.org:443",
+        "connections": 1
+      },
+      {
+        "phase": "baseline",
+        "host": "api4.ipify.org:443",
+        "connections": 1
+      }
+    ],
+    "result": "PASS",
+    "bypasses": [],
+    "limits": [
+      "Sees new TCP connections only. A reused keep-alive socket opened earlier is not seen again.",
+      "Sees every UDP socket this process creates (`udp.socket`), but not the operating system resolver, which runs outside the process. Muffle resolves names inside the mixnet.",
+      "Covers this process only, not worker threads or child processes. Muffle starts none.",
+      "Detects but does not block. The browser build blocks through CSP instead."
+    ]
+  },
+  "latency": [
+    {
+      "flow": "bsc-read",
+      "call": "eth_blockNumber",
+      "mixnetMs": [
+        14496,
+        835,
+        927,
+        1389,
+        1277
+      ],
+      "directMs": [
+        330,
+        210,
+        295,
+        201,
+        294
+      ]
+    },
+    {
+      "flow": "bsc-read",
+      "call": "balances (Multicall3 eth_call)",
+      "mixnetMs": [
+        758,
+        1103,
+        949,
+        2000,
+        2394
+      ],
+      "directMs": []
+    },
+    {
+      "flow": "opbnb-read",
+      "call": "eth_blockNumber",
+      "mixnetMs": [
+        9954,
+        1469,
+        514,
+        1501,
+        640
+      ],
+      "directMs": [
+        666,
+        559,
+        559,
+        215,
+        254
+      ]
+    },
+    {
+      "flow": "price",
+      "call": "GET ticker/price",
+      "mixnetMs": [
+        13917,
+        842,
+        858,
+        821,
+        794
+      ],
+      "directMs": [
+        519,
+        151,
+        113,
+        110,
+        109
+      ]
+    },
+    {
+      "flow": "echo",
+      "call": "GET ip",
+      "mixnetMs": [
+        518,
+        545,
+        783,
+        1509,
+        1045
+      ],
+      "directMs": [
+        399,
+        269,
+        285,
+        344,
+        276
+      ]
+    },
+    {
+      "flow": "bsc-send",
+      "call": "eth_sendRawTransaction (sign + prepare + broadcast)",
+      "mixnetMs": [
+        3778
+      ],
+      "directMs": []
+    },
+    {
+      "flow": "opbnb-send",
+      "call": "eth_sendRawTransaction (sign + prepare + broadcast)",
+      "mixnetMs": [
+        1862
+      ],
+      "directMs": []
+    }
+  ],
+  "failedSamples": [],
+  "txs": [
+    {
+      "chain": "BSC testnet",
+      "hash": "0x0fd0433c0a291f4dc54b126689027c161fb4ad18ebe11ee2e6f09945d417ecb7",
+      "url": "https://testnet.bscscan.com/tx/0x0fd0433c0a291f4dc54b126689027c161fb4ad18ebe11ee2e6f09945d417ecb7",
+      "note": "success, block 148789848, confirmed 3.5 s after broadcast"
+    },
+    {
+      "chain": "opBNB testnet",
+      "hash": "0x060238fdf3716d61f1f36eb56555051180b5de5de4305ccb8e1321ff9ffc9add",
+      "url": "https://testnet.opbnbscan.com/tx/0x060238fdf3716d61f1f36eb56555051180b5de5de4305ccb8e1321ff9ffc9add",
+      "note": "success, block 234421321, confirmed 4.2 s after broadcast"
+    }
+  ]
+}

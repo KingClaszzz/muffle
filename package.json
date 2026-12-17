@@ -1,0 +1,36 @@
+{
+  "name": "muffle",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A BNB Chain wallet whose every network request goes through the Nym mixnet.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "muffle": "node --import tsx src/cli/index.ts"
+  },
+  "dependencies": {
+    "@nymproject/mix-fetch": "^3.1.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "viem": "^2.58.13"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "solc": "^0.8.39",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "bsc": {
+    "chainId": 97,
+    "MuffleTestToken": "0x1941e72b7242665c010bb72a68b8e61850fe5bd4",
+    "deployTx": "0xe05f692a9e251d7a279581ee22e0544a8cfef4691ca8b0efe17ba5d346eaa661",
+    "mintTx": "0xa4dcac44430893e64299ebc4a01ac5d986f48ac564daedf5f8e62c6dfaf5d569",
+    "block": "148743489",
+    "solc": "0.8.39+commit.ce47f2c8.Emscripten.clang",
+    "routedThroughNym": true
+  },
+  "opbnb": {
+    "chainId": 5611,
+    "MuffleTestToken": "0xe399c427832090228300f76ba65f5b1acd132701",
+    "deployTx": "0x9a454e19adb22246c59b12bbbcf228d721df138b17003d1894c762755dc7999f",
+    "mintTx": "0xe828407bae8002b7764320af7ac143fde895ab6b3c810d8f82a79ea8c976ba3b",
+    "block": "234339886",
+    "solc": "0.8.39+commit.ce47f2c8.Emscripten.clang",
+    "routedThroughNym": true
+  }
+}
