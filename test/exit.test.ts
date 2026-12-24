@@ -1,12 +1,13 @@
 import net from 'node:net';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BlockedConnection, watchSockets } from '../src/cli/bypass';
 import { routed, setMixFetch } from '../src/core/net';
-import { findExit } from '../src/core/sendexit';
+import { ANSWER_MS, findExit } from '../src/core/sendexit';
 import { matchGateways } from '../src/core/services';
-import type { SideTunnel } from '../src/core/tunnel';
+import { SILENT_MS, switchSilentExit } from '../src/core/switchexit';
+import { stopTunnel, tunnelState, useAsMain, type SideTunnel } from '../src/core/tunnel';
 
-const tunnel = () => ({ fetch: vi.fn(), tunnel: 'broadcast', setupMs: 1, alive: async () => true, close: vi.fn() }) as unknown as SideTunnel & { close: ReturnType<typeof vi.fn> };
+const tunnel = () => ({ fetch: vi.fn(), tunnel: 'broadcast', setupMs: 1, status: async () => ({ state: 'ready' }), alive: async () => true, close: vi.fn() }) as unknown as SideTunnel & { close: ReturnType<typeof vi.fn> };
 
 describe('the exit of a broadcast', () => {
   it('skips the exit the reads use and one an earlier broadcast used, and closes those tunnels', async () => {
@@ -16,6 +17,17 @@ describe('the exit of a broadcast', () => {
     const got = await findExit({ open: async () => opened[i++], ip: async (t) => ips[opened.indexOf(t as never)], readIp: async () => '1.1.1.1', used: new Set(['2.2.2.2']) });
     expect(got.ip).toBe('3.3.3.3');
     expect(opened.map((t) => t.close.mock.calls.length)).toEqual([1, 1, 0]);
+  });
+
+  it('moves on to the next exit when one does not answer in time', async () => {
+    vi.useFakeTimers();
+    const opened = [tunnel(), tunnel()];
+    let i = 0;
+    const got = findExit({ open: async () => opened[i++], ip: (t) => (t === opened[0] ? new Promise(() => {}) : Promise.resolve('3.3.3.3')), readIp: async () => '1.1.1.1', used: new Set() });
+    await vi.advanceTimersByTimeAsync(ANSWER_MS + 10);
+    vi.useRealTimers();
+    expect((await got).ip).toBe('3.3.3.3');
+    expect(opened.map((t) => t.close.mock.calls.length)).toEqual([1, 0]);
   });
 
   it('sends nothing when no separate exit is found', async () => {
@@ -51,5 +63,80 @@ describe('gateways a broadcast tunnel may reach', () => {
     const f = w.finish();
     expect(f.blocked).toEqual(['192.0.2.1:443']);
     expect(f.bypasses).toEqual([]);
+  });
+});
+
+describe('a main exit that never answers', () => {
+  const ECHO = 'https://api.ipify.org';
+  let off = () => {};
+  afterEach(async () => {
+    off();
+    await stopTunnel();
+    vi.useRealTimers();
+  });
+  const start = (fetch: () => Promise<Response>, next: SideTunnel | null) => {
+    vi.useFakeTimers();
+    const find = vi.fn(async () => {
+      if (!next) throw new Error('none');
+      return { ...next, ip: '2.2.2.2' };
+    });
+    off = switchSilentExit(find);
+    const first = { ...tunnel(), fetch } as unknown as SideTunnel & { close: ReturnType<typeof vi.fn> };
+    useAsMain(first);
+    return { first, find };
+  };
+  const good = () => ({ ...tunnel(), fetch: vi.fn(async () => new Response('ok')) }) as unknown as SideTunnel & { close: ReturnType<typeof vi.fn> };
+
+  it('is replaced, and the waiting request is sent again through the new one', async () => {
+    const next = good();
+    const { first } = start(() => new Promise(() => {}), next);
+    const reply = routed('echo', ECHO);
+    await vi.advanceTimersByTimeAsync(SILENT_MS + 10);
+    expect(await (await reply).text()).toBe('ok');
+    expect(next.fetch).toHaveBeenCalledTimes(1);
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(tunnelState().state).toBe('ready');
+  });
+
+  it('does not hold up another tunnel, even with every slot taken', async () => {
+    const { first } = start(() => new Promise(() => {}), null);
+    for (let i = 0; i < 5; i++) void routed('echo', ECHO).catch(() => {});
+    await vi.advanceTimersByTimeAsync(1);
+    const side = good();
+    expect((await routed('echo', ECHO, undefined, side)).status).toBe(200);
+    useAsMain(good()); // releases the five
+    expect(first.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('is kept when it did answer', async () => {
+    const { first, find } = start(async () => new Response('ok'), good());
+    await routed('echo', ECHO);
+    await vi.advanceTimersByTimeAsync(SILENT_MS * 2);
+    expect(find).not.toHaveBeenCalled();
+    expect(first.close).not.toHaveBeenCalled();
+  });
+
+  it('is kept when it wakes up while the other tunnel opens', async () => {
+    let answer = (_: Response) => {};
+    const next = good();
+    const { first, find } = start(() => new Promise((r) => (answer = r)), next);
+    find.mockImplementation(async () => {
+      answer(new Response('late'));
+      await reply;
+      return { ...next, ip: '2.2.2.2' };
+    });
+    const reply = routed('echo', ECHO);
+    await vi.advanceTimersByTimeAsync(SILENT_MS + 10);
+    expect(next.close).toHaveBeenCalledTimes(1);
+    expect(first.close).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing direct when no other exit answers either', async () => {
+    const direct = vi.spyOn(globalThis, 'fetch');
+    const { first } = start(() => new Promise(() => {}), null);
+    void routed('echo', ECHO).catch(() => {});
+    await vi.advanceTimersByTimeAsync(SILENT_MS * 2);
+    expect(first.close).not.toHaveBeenCalled();
+    expect(direct).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,8 @@ export type BroadcastRecord = { hash: string; flow: FlowId; readExit: string; se
 export const broadcasts: BroadcastRecord[] = [];
 
 const TRIES = 3;
+/** How long a new exit gets for its first reply before the next one is tried. Healthy ones took 5 to 15 s. */
+export const ANSWER_MS = 20_000;
 const used = new Set<string>();
 let next: Promise<SendExit> | null = null;
 let read: Promise<string> | null = null;
@@ -27,6 +29,12 @@ export function readExit(): Promise<string> {
 
 type Deps = { open: () => Promise<SideTunnel>; ip: (t: SideTunnel) => Promise<string>; readIp: () => Promise<string>; used: ReadonlySet<string> };
 
+const inTime = (p: Promise<string>) => {
+  let t: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => (t = setTimeout(() => reject(new Error('the exit did not answer')), ANSWER_MS)));
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+};
+
 /** Open tunnels until one comes out at an address that neither the reads nor an earlier broadcast used. */
 export async function findExit(d: Deps): Promise<SendExit> {
   let last: unknown;
@@ -34,7 +42,7 @@ export async function findExit(d: Deps): Promise<SendExit> {
     let t: SideTunnel | undefined;
     try {
       const opening = d.open().then((x) => (t = x));
-      const [readIp, ip] = await Promise.all([d.readIp(), opening.then(d.ip)]);
+      const [readIp, ip] = await Promise.all([d.readIp(), opening.then((x) => inTime(d.ip(x)))]);
       if (ip !== readIp && !d.used.has(ip)) return { ...t!, ip };
       last = new Error(`exit ${ip} was already in use`);
     } catch (err) {

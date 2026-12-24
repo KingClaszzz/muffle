@@ -234,6 +234,8 @@ def main():
     print(f"Allowed: nym-api ({len(api)} addresses) and {len(gw)} Nym entry gateway addresses. Everything else is refused, DNS included.", flush=True)
 
     os.makedirs(o.out, exist_ok=True)
+    if user:
+        os.chown(o.out, user.pw_uid, user.pw_gid)  # the commands write their reports here, and they do not run as root
     cap = None
     try:
         # The target's address is in the hosts file for the probes, so they test the filter and not just the closed DNS.

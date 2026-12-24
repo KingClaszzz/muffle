@@ -8,6 +8,7 @@ import { events, onEvent, onStart, type NetEvent } from '../core/net';
 import { ROUTED_HOSTS } from '../core/flows';
 import { bnbUsd, exitCountry, exitIp, exitNode, type ExitNode } from '../core/services';
 import { broadcasts, prepareSendExit } from '../core/sendexit';
+import { SILENT_MS, switchSilentExit } from '../core/switchexit';
 import { onTunnel, startTunnel, stopTunnel, tunnelState, type TunnelState } from '../core/tunnel';
 import { balances, mintTest, receipt, send, tokenTransfers, warmSend, type Balance, type Step, type Transfer } from '../core/wallet';
 import { MTT, nymNode, seconds, short } from './data';
@@ -93,7 +94,9 @@ export default function Wallet() {
   const session = tunnel.state === 'ready' ? tunnel.session : null;
 
   useEffect(() => {
+    const off = switchSilentExit();
     startTunnel().catch(() => {});
+    return off;
   }, []);
 
   useEffect(() => {
@@ -146,7 +149,7 @@ export default function Wallet() {
       <main className="app-grid">
         <div className="col">
           {account ? (
-            <Account account={account} ready={tunnel.state === 'ready'} failed={tunnel.state === 'failed'} />
+            <Account account={account} session={session} ready={tunnel.state === 'ready'} failed={tunnel.state === 'failed'} />
           ) : sealed ? (
             <Unlock
               sealed={sealed}
@@ -226,7 +229,7 @@ export default function Wallet() {
 
 function TunnelStatus({ tunnel, exit }: { tunnel: TunnelState; exit: Exit }) {
   // Green only once a reply has come back through the tunnel, not when the handshake finishes.
-  const first = useEvents().find((e) => e.route === 'mixnet' && e.status !== 'error' && e.status < 400);
+  const first = useEvents().find((e) => e.route === 'mixnet' && !e.tunnel && e.status !== 'error' && e.status < 400);
   const now = useNow(1000, tunnel.state === 'starting' || (tunnel.state === 'ready' && !first));
   if (tunnel.state === 'starting')
     return (
@@ -249,8 +252,10 @@ function TunnelStatus({ tunnel, exit }: { tunnel: TunnelState; exit: Exit }) {
           Tunnel up in <span className="fig">{seconds(tunnel.setupMs)}</span>, waiting for the first reply
         </strong>
         <span className="muted">
-          {now - tunnel.since > 45_000
-            ? 'This exit is slow. New exit reloads the page with another one.'
+          {now - tunnel.since > 120_000
+            ? 'No exit has answered yet. New exit reloads the page and starts again.'
+            : now - tunnel.since > SILENT_MS
+            ? 'This exit is not answering, so Muffle is opening another one. Your requests move to it on their own.'
             : 'The first request to each server sets up TLS across the mixnet, often 10 to 30 s.'}
         </span>
       </div>
@@ -571,7 +576,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'history', label: 'History' },
 ];
 
-function Account({ account, ready, failed }: { account: LocalAccount; ready: boolean; failed: boolean }) {
+function Account({ account, session, ready, failed }: { account: LocalAccount; session: string | null; ready: boolean; failed: boolean }) {
   const [bal, setBal] = useState<Record<ChainKey, Balance[]> | null>(null);
   const [balAt, setBalAt] = useState<number | null>(null);
   const [balErr, setBalErr] = useState<string | null>(null);
@@ -598,6 +603,11 @@ function Account({ account, ready, failed }: { account: LocalAccount; ready: boo
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // A read that gave up on the old exit is worth trying again once Muffle has moved to another one.
+  useEffect(() => {
+    if (session && balErr) refresh();
+  }, [session]);
 
   // Low-priority requests wait for the first balance read, so they do not take the few in-flight slots while every
   // host is still cold (the first request to a new host through the mixnet can take 10 to 20 s).

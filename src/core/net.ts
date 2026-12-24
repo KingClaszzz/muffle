@@ -29,6 +29,13 @@ export class TunnelDown extends Error {
   }
 }
 
+/** The main tunnel moved to another exit while this request was still waiting on the old one. */
+export class ExitSwitched extends Error {
+  constructor() {
+    super('Moved to another exit.');
+  }
+}
+
 export class HostNotAllowed extends Error {}
 
 const MAX_IN_FLIGHT = 3; // Nym's docs: concurrent requests queue at the sender anyway; keep a small limit.
@@ -124,7 +131,9 @@ async function send(id: FlowId, route: Route, url: string, init: RequestInit | u
   const host = checkHost(id, url);
   const body = init?.body;
   const bytesOut = typeof body === 'string' ? new TextEncoder().encode(body).length : 0;
-  await slot();
+  // The limit is for the main tunnel. A silent exit can hold all of its slots, and the tunnel meant to replace it must not
+  // queue behind them.
+  if (!tunnel) await slot();
   const reqId = nextId++;
   startListeners.forEach((l) => l({ id: reqId, flow: id, route, host, tunnel }));
   const start = performance.now();
@@ -142,7 +151,7 @@ async function send(id: FlowId, route: Route, url: string, init: RequestInit | u
     record(reqId, { flow: id, route, host, rpc: rpcMethods(body), bytesOut, bytesIn: 0, ms: Math.round(performance.now() - start), status: 'error', error, tunnel });
     throw err;
   } finally {
-    release();
+    if (!tunnel) release();
   }
 }
 
@@ -150,14 +159,18 @@ async function send(id: FlowId, route: Route, url: string, init: RequestInit | u
 export async function routed(id: FlowId, url: string, init?: RequestInit, via?: Via): Promise<Response> {
   if (flow(id).route !== 'mixnet') throw new HostNotAllowed(`flow ${id} is not a mixnet flow`);
   checkHost(id, url);
-  const f = via?.fetch ?? (await waitReady());
-  try {
-    return await send(id, 'mixnet', url, init, f, via?.tunnel);
-  } catch (err) {
-    // The first request to a host through the mixnet sometimes times out. A read is safe to repeat once, through the
-    // tunnel only. A broadcast is not repeated here: it already goes to several RPCs at once.
-    if (!mix || rpcMethods(init?.body)?.includes('eth_sendRawTransaction')) throw err;
-    return send(id, 'mixnet', url, init, via?.fetch ?? mix, via?.tunnel);
+  for (let repeated = false; ; ) {
+    const f = via?.fetch ?? (await waitReady());
+    try {
+      return await send(id, 'mixnet', url, init, f, via?.tunnel);
+    } catch (err) {
+      // The first request to a host through the mixnet sometimes times out. A read is safe to repeat once, through the
+      // tunnel only. A broadcast is not repeated here: it already goes to several RPCs at once.
+      if (rpcMethods(init?.body)?.includes('eth_sendRawTransaction')) throw err;
+      if (err instanceof ExitSwitched) continue; // the exit's fault, so it does not use up the one repeat
+      if (repeated || via || !mix) throw err; // a tunnel that fails while it is being tried is replaced, not retried
+      repeated = true;
+    }
   }
 }
 

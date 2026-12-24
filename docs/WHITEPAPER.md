@@ -138,21 +138,25 @@ The direct echo uses a different host name from the routed echo on purpose. If b
 
 ### 5.2 One door, closed by default
 
-Every request in Muffle goes through one of two functions in [`src/core/net.ts`](../src/core/net.ts#L149-L168):
+Every request in Muffle goes through one of two functions in [`src/core/net.ts`](../src/core/net.ts#L158-L181):
 
 ```ts
 /** Send a request through the mixnet. Fails closed: if the tunnel never becomes ready, nothing goes out. */
 export async function routed(id: FlowId, url: string, init?: RequestInit, via?: Via): Promise<Response> {
   if (flow(id).route !== 'mixnet') throw new HostNotAllowed(`flow ${id} is not a mixnet flow`);
   checkHost(id, url);
-  const f = via?.fetch ?? (await waitReady());
-  try {
-    return await send(id, 'mixnet', url, init, f, via?.tunnel);
-  } catch (err) {
-    // The first request to a host through the mixnet sometimes times out. A read is safe to repeat once, through the
-    // tunnel only. A broadcast is not repeated here: it already goes to several RPCs at once.
-    if (!mix || rpcMethods(init?.body)?.includes('eth_sendRawTransaction')) throw err;
-    return send(id, 'mixnet', url, init, via?.fetch ?? mix, via?.tunnel);
+  for (let repeated = false; ; ) {
+    const f = via?.fetch ?? (await waitReady());
+    try {
+      return await send(id, 'mixnet', url, init, f, via?.tunnel);
+    } catch (err) {
+      // The first request to a host through the mixnet sometimes times out. A read is safe to repeat once, through the
+      // tunnel only. A broadcast is not repeated here: it already goes to several RPCs at once.
+      if (rpcMethods(init?.body)?.includes('eth_sendRawTransaction')) throw err;
+      if (err instanceof ExitSwitched) continue; // the exit's fault, so it does not use up the one repeat
+      if (repeated || via || !mix) throw err; // a tunnel that fails while it is being tried is replaced, not retried
+      repeated = true;
+    }
   }
 }
 
@@ -220,7 +224,7 @@ Two providers are not enough if both see the same exit address at about the same
 
 mix-fetch allows one tunnel per WebAssembly instance, and does not say how to rotate. Muffle loads the client module a second time under a URL with a new fragment ([`src/core/nym.ts`](../src/core/nym.ts)). Both browsers and Node treat that as a separate module with its own WebAssembly memory, so a second tunnel runs next to the first with its own random client identity. In a browser the file must come from the cache: if the page host were asked for it again, that host would see the user's own address at the moment of every transaction. An early version did exactly that. The built files are now served with an immutable cache header, and in a check with Chrome on 24 December 2026, opening a broadcast tunnel and sending made no request to the page host.
 
-For each broadcast Muffle opens such a tunnel, asks the echo service through both which address it comes out at, and accepts it only if neither the reads nor an earlier broadcast in the session used that address. It tries three times. If none qualifies, it sends nothing and says so. The signed transaction goes out through the new tunnel, which is then closed ([`src/core/sendexit.ts`](../src/core/sendexit.ts)):
+For each broadcast Muffle opens such a tunnel, asks the echo service through both which address it comes out at, and accepts it only if neither the reads nor an earlier broadcast in the session used that address. Each candidate gets 20 seconds to answer, and it tries three. If none qualifies, it sends nothing and says so. The signed transaction goes out through the new tunnel, which is then closed ([`src/core/sendexit.ts`](../src/core/sendexit.ts)):
 
 ```ts
       const opening = d.open().then((x) => (t = x));
@@ -241,7 +245,13 @@ Measured on 24 December 2026, every address found in nym-api:
 
 This removes one link, not all of them. The broadcast provider cannot tie the transaction to the balance checks, or to another transaction, by address. The echo service sees that both exits asked for their address, but gets no wallet data. The sender's address inside the transaction is still public on chain, and a provider that serves both could still compare addresses and timing, which is why the reads and the broadcast also go to different providers.
 
-### 5.6 A failed read is an error, not a zero
+### 5.6 Leaving a silent exit
+
+Some exits complete the handshake and then return nothing. In our browser tests on 24 December 2026 this happened at least twice, and the wallet sat there until the user pressed New exit. Now, if the first tunnel has returned nothing 25 seconds after it came up, the wallet opens another one next to it ([`src/core/switchexit.ts`](../src/core/switchexit.ts)). Once the new exit has answered the echo service, the reads move to it, the requests still waiting on the old one are sent again through it, and the old tunnel is closed. If the first exit wakes up in the meantime, it is kept. Nothing goes direct at any point.
+
+We tested this in Chrome with a build whose first tunnel never answers: the wallet moved to another exit and had its first reply 39 seconds after that tunnel came up, without a reload. In a normal run the same day a real exit stayed silent and the wallet left it the same way. Only the web wallet does this; the command line tools keep the exit they start with.
+
+### 5.7 A failed read is an error, not a zero
 
 During testing an exit stopped answering and every read failed. The wallet showed a balance of 0. The cause was Multicall3 with `allowFailure: true`: when the request itself fails, viem marks every call as failed instead of throwing, and the code mapped a failed call to `0n`. A privacy tool that shows wrong data when the network misbehaves teaches users to distrust it, so a failed native balance read now throws, and the wallet shows the error with a Refresh button:
 
@@ -478,12 +488,12 @@ The Muffle Test Token (MTT) lets anyone test token transfers without asking for 
 
 ### 10.3 Tests
 
-62 automated tests cover the fail-closed behaviour, the single retry, the host allow-list, the in-flight limit, the static ban on network calls outside `net.ts`, the CSP, the keystore, testnet-only chains, the log query range, the connection ledger, the exit check, the UDP bypass, the RPC endpoint's origin rule, a failed balance read, the report format with its p95, the socket lock (a blocked connect, every form of `Socket#connect` arguments, Node restored afterwards, only listed gateways let through), the separate exit for each broadcast (a shared exit is refused, and nothing is sent when no other is found), and where `muffle mcp` sends each kind of request. GitHub Actions runs them on every push, then builds the site and runs the browser leak test with its control run. We also ran a browser test script against the production build: 54 checks from creating a wallet to sending, minting, bridging, the leak test, Reveal and a new exit. Its most recent run passed 53; the one failure was the script looking for the exit country before the lookup had returned. The script drives a local Chrome with our test key, so it is not part of the repository.
+69 automated tests cover the fail-closed behaviour, the single retry, the host allow-list, the in-flight limit, the static ban on network calls outside `net.ts`, the CSP, the keystore, testnet-only chains, the log query range, the connection ledger, the exit check, the UDP bypass, the RPC endpoint's origin rule, a failed balance read, the report format with its p95, the socket lock (a blocked connect, every form of `Socket#connect` arguments, Node restored afterwards, only listed gateways let through), the separate exit for each broadcast (a shared exit is refused, and nothing is sent when no other is found), leaving a silent exit, and where `muffle mcp` sends each kind of request. GitHub Actions runs them on every push, then builds the site and runs the browser leak test with its control run. We also ran a browser test script against the production build: 54 checks from creating a wallet to sending, minting, bridging, the leak test, Reveal and a new exit. Its most recent run passed 53; the one failure was the script looking for the exit country before the lookup had returned. The script drives a local Chrome with our test key, so it is not part of the repository.
 
 ## 11. Limitations
 
 - **The wallet is testnet only.** It refuses other chain ids. Mainnet appears only in the CLI: reads in the routing report, and `muffle mainnet-proof`, which sends one zero-value transfer to its own address from a separate key. A mainnet wallet needs a review of the RPC providers and a decision on how to fund the user's first transaction without linking it to their identity.
-- **Latency and exits vary.** Tunnel setup ranged from 15 to 59 seconds in our tests. Once, five exits in a row failed to answer and setup failed; the wallet now tries up to ten. Once, an exit accepted the tunnel and then went silent; the wallet detects this within seconds, stops sending and offers a reconnect, which reloads the page so that nothing from the old identity is kept.
+- **Latency and exits vary.** Tunnel setup ranged from 15 to 59 seconds in our tests. Once, five exits in a row failed to answer and setup failed; the wallet now tries up to ten. An exit that never answers is replaced on its own (section 5.6), which costs the user about 40 seconds. An exit that goes silent later is different: the wallet detects it within seconds, stops sending and offers a reconnect, which reloads the page so that nothing from the old identity is kept.
 - **The exit sees destinations.** The exit gateway knows which RPC host is being contacted and sees an encrypted TLS stream. Request sizes and timing at the exit are not padded by Muffle.
 - **The page host and nym-api see the user's IP.** The page host sees it once when the page loads; running `muffle serve` locally removes that. If the browser has dropped the Nym client from its cache by the time you send, it is fetched from the page host again. nym-api sees it when the tunnel fetches the gateway list, as for every Nym client.
 - **The browser is not the page.** Muffle routes the page's own requests. The browser's own traffic and other tabs are untouched. Explorer links open outside the mixnet, and the wallet says so next to them.

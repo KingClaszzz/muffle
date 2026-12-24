@@ -1,7 +1,8 @@
 // Owns the main Nym tunnel, which carries every read, and opens the short-lived ones that carry a broadcast. net.ts only
 // sends while this module says the main tunnel is ready.
 
-import { setMixFetch, type Via } from './net';
+import { ExitSwitched, setMixFetch, type Via } from './net';
+import type { Client } from './nym';
 
 export type TunnelState =
   | { state: 'off' }
@@ -12,6 +13,8 @@ export type TunnelState =
 let current: TunnelState = { state: 'off' };
 const listeners = new Set<(s: TunnelState) => void>();
 let mod: typeof import('./nym') | null = null;
+let main: SideTunnel | null = null;
+const waiting = new Set<(e: Error) => void>(); // requests on the main tunnel that have no answer yet
 
 function set(s: TunnelState) {
   current = s;
@@ -32,11 +35,11 @@ function randomId() {
 
 // Some exits (IP packet routers) do not answer the handshake; the client rotates to the next one. The library's default
 // gave up after five in our browser test on 16 Dec 2026, so allow more. mix-fetch allows one setupMixTunnel per WASM
-// instance, so replacing the main tunnel means a reload or a new process; openTunnel() below loads another instance.
+// instance, so every further tunnel comes from openTunnel() below, which loads another instance.
 const SETUP = { iprMaxAttempts: 10, iprAttemptTimeoutMs: 15_000 };
 
 /**
- * Bring the tunnel up, once per page or process. A fresh random client id means a fresh Nym identity, so a reload
+ * Bring the first tunnel up, once per page or process. A fresh random client id means a fresh Nym identity, so a reload
  * picks a new exit and an RPC cannot tie this session to the previous one by client identity.
  */
 export async function startTunnel(): Promise<void> {
@@ -45,11 +48,8 @@ export async function startTunnel(): Promise<void> {
   set({ state: 'starting', since });
   try {
     mod ??= await import('./nym');
-    const session = randomId();
-    await mod.setupMixTunnel({ clientId: session, ...SETUP });
-    setMixFetch(mod.mixFetch);
-    set({ state: 'ready', setupMs: Date.now() - since, since: Date.now(), session });
-    watch(session);
+    await mod.setupMixTunnel({ clientId: randomId(), ...SETUP });
+    useAsMain(wrap(mod, Date.now() - since));
   } catch (err) {
     setMixFetch(null);
     set({ state: 'failed', error: err instanceof Error ? err.message : String(err) });
@@ -57,7 +57,43 @@ export async function startTunnel(): Promise<void> {
   }
 }
 
-export type SideTunnel = Via & { setupMs: number; alive: () => Promise<boolean>; close: () => void };
+export type SideTunnel = Via & { setupMs: number; status: () => ReturnType<Client['getTunnelState']>; alive: () => Promise<boolean>; close: () => Promise<void> };
+
+const wrap = (client: Client, setupMs: number): SideTunnel => ({
+  fetch: client.mixFetch,
+  tunnel: 'broadcast',
+  setupMs,
+  status: () => client.getTunnelState(),
+  alive: async () => (await client.getTunnelState().catch(() => null))?.state === 'ready',
+  close: () => client.disconnectMixTunnel().then(() => {}, () => {}),
+});
+
+/**
+ * Send every read through this tunnel from now on, and close the one before it. Closing leaves its open requests hanging
+ * until they time out (about 24 s), so they are released here and net.ts sends them again through the new tunnel.
+ */
+export function useAsMain(t: SideTunnel) {
+  const old = main;
+  const viaMixnet = t.fetch;
+  main = t;
+  setMixFetch(
+    (url, init) =>
+      new Promise((resolve, reject) => {
+        waiting.add(reject);
+        viaMixnet(url, init)
+          .then(resolve, reject)
+          .finally(() => waiting.delete(reject));
+      }),
+  );
+  const session = randomId();
+  set({ state: 'ready', setupMs: t.setupMs, since: Date.now(), session });
+  watch(t, session);
+  if (!old) return;
+  const left = [...waiting];
+  waiting.clear();
+  left.forEach((reject) => reject(new ExitSwitched()));
+  old.close();
+}
 
 /** A second tunnel next to the main one, with its own identity and so its own exit. */
 export async function openTunnel(): Promise<SideTunnel> {
@@ -65,20 +101,15 @@ export async function openTunnel(): Promise<SideTunnel> {
   const t0 = Date.now();
   const client = await mod.newClient();
   await client.setupMixTunnel({ clientId: randomId(), ...SETUP });
-  return {
-    fetch: client.mixFetch,
-    tunnel: 'broadcast',
-    setupMs: Date.now() - t0,
-    alive: async () => (await client.getTunnelState().catch(() => null))?.state === 'ready',
-    close: () => void client.disconnectMixTunnel().catch(() => {}),
-  };
+  return wrap(client, Date.now() - t0);
 }
 
 export async function stopTunnel(): Promise<void> {
   setMixFetch(null);
-  const was = current.state;
   set({ state: 'off' }); // nothing can be sent from here on, so say so before the disconnect finishes
-  if (mod && was !== 'off') await mod.disconnectMixTunnel().catch(() => {});
+  const t = main;
+  main = null;
+  await t?.close();
 }
 
 const WATCH_MS = 3_000;
@@ -93,10 +124,10 @@ const REASONS: Record<string, string> = {
  * A tunnel can come up and then die: in a browser test on 16 Dec 2026 an exit accepted the handshake, then returned
  * nothing, and mix-fetch failed the tunnel 76 s later. Watch its state and stop sending the moment it fails.
  */
-function watch(session: string) {
+function watch(tunnel: SideTunnel, session: string) {
   const t = setInterval(async () => {
-    if (current.state !== 'ready' || current.session !== session || !mod) return clearInterval(t);
-    const s = await mod.getTunnelState().catch(() => null);
+    if (current.state !== 'ready' || current.session !== session) return clearInterval(t);
+    const s = await tunnel.status().catch(() => null);
     if (s?.state !== 'failed' || current.state !== 'ready' || current.session !== session) return;
     clearInterval(t);
     setMixFetch(null);
