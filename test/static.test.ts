@@ -119,7 +119,7 @@ describe('connection ledger', () => {
   const self = 'http://127.0.0.1:4173';
   it('marks a routed host reached directly as a leak', () => {
     expect(classify('https://bsc-testnet-rpc.publicnode.com/', self)?.kind).toBe('leak');
-    expect(classify('https://bsc-testnet-rpc.publicnode.com/img', self, 0)?.kind).toBe('blocked');
+    expect(classify('https://bsc-testnet-rpc.publicnode.com/img', self, true)?.kind).toBe('blocked');
   });
   it('accepts the page, and direct flows by design', () => {
     expect(classify(`${self}/assets/a.js`, self)?.kind).toBe('page');
