@@ -1,0 +1,110 @@
+{
+  "at": "2026-12-24T09:57:36Z",
+  "system": "Linux 7.0.0-1024-azure",
+  "allowed": {
+    "nymApi": 1,
+    "gatewayAddresses": 566
+  },
+  "probes": [
+    {
+      "path": "curl",
+      "box": false,
+      "control": true
+    },
+    {
+      "path": "curl as root, after flushing the box's own firewall",
+      "box": false,
+      "control": true
+    },
+    {
+      "path": "Python urllib",
+      "box": false,
+      "control": true
+    },
+    {
+      "path": "OpenSSL TLS handshake",
+      "box": false,
+      "control": true
+    },
+    {
+      "path": "bash /dev/tcp",
+      "box": false,
+      "control": true
+    },
+    {
+      "path": "system resolver (DNS)",
+      "box": false,
+      "control": true
+    },
+    {
+      "path": "UDP to 8.8.8.8:53",
+      "box": false,
+      "control": true
+    },
+    {
+      "path": "Node fetch, without Muffle's lock",
+      "box": false,
+      "control": true
+    },
+    {
+      "path": "Node worker thread",
+      "box": false,
+      "control": true
+    },
+    {
+      "path": "Node child process running curl",
+      "box": false,
+      "control": true
+    }
+  ],
+  "probePacketsRefused": 12,
+  "controlDestinations": 3,
+  "runs": [
+    {
+      "command": "node --import tsx src/cli/index.ts report --runs 5 --out box",
+      "exitCode": 0,
+      "refusedPackets": 0
+    },
+    {
+      "command": "node --import tsx src/cli/index.ts agent-check --out box",
+      "exitCode": 0,
+      "refusedPackets": 0
+    }
+  ],
+  "left": [
+    {
+      "proto": "tcp",
+      "address": "89.36.161.171",
+      "port": 9001,
+      "name": "austria4.nymgateway.com:9001",
+      "packets": 7109,
+      "bytes": 11231959
+    },
+    {
+      "proto": "tcp",
+      "address": "152.53.137.91",
+      "port": 9001,
+      "name": "nym-exit-de02.hermes-stakepool.de:9001",
+      "packets": 2930,
+      "bytes": 4619627
+    },
+    {
+      "proto": "tcp",
+      "address": "5.188.181.140",
+      "port": 9001,
+      "name": "pulse4.nymgateway.com:9001",
+      "packets": 886,
+      "bytes": 1431828
+    },
+    {
+      "proto": "tcp",
+      "address": "92.39.63.14",
+      "port": 443,
+      "name": "validator.nymtech.net:443",
+      "packets": 804,
+      "bytes": 75427
+    }
+  ],
+  "leaked": [],
+  "result": "PASS"
+}

@@ -386,11 +386,24 @@ Nym's integration guide is direct about this limit: in Node, "no in-process mech
 
 Three things make the result checkable:
 
-- Seven direct paths are tried on purpose from inside: curl, curl as root after flushing the box's own firewall, Python, OpenSSL, bash, the system resolver and a UDP DNS query. With Node in the box it adds fetch, a worker thread and a child process.
+- Ten direct paths are tried on purpose from inside: curl, curl as root after flushing the box's own firewall, Python, OpenSSL, bash, the system resolver, a UDP DNS query, and Node's fetch, a worker thread and a child process, all without Muffle's lock.
 - The same paths run first in an identical box without the filter, and all have to get out. Otherwise the test proves nothing and fails.
 - Every packet that passes the filter is captured and counted by destination. One packet to an address that is not Nym's fails the run.
 
-Tested with the seven paths on 24 December 2026 on Linux under WSL2: none got out of the box and all seven got out of the control. GitHub Actions runs the box with Muffle inside it every day and on demand ([`routing-report.yml`](../.github/workflows/routing-report.yml)); each run's summary has the full report. The box covers IPv4 and has no IPv6 at all, and it trusts nym-api's list to say which addresses are gateways.
+The run of 24 December 2026 on a GitHub runner ([report](../evidence/box-report.md), [run](https://github.com/KingClaszzz/muffle/actions/runs/51560134667)):
+
+| Check | Result |
+| --- | --- |
+| Direct paths that got out of the box | 0 of 10 |
+| Direct paths that got out of the control | 10 of 10 |
+| Routing report and agent check inside the box | both finished |
+| Muffle's packets the filter had to refuse | 0 |
+| Packets that left while they ran | 11,729 |
+| Of those, to three Nym entry gateways | 10,925 |
+| Of those, to nym-api | 804 |
+| To any other host | 0 |
+
+Two earlier runs that day failed because Muffle could not write its report into a folder owned by root; the filter's results in the one we read were the same. GitHub Actions repeats the check every day ([`routing-report.yml`](../.github/workflows/routing-report.yml)). The box covers IPv4 and has no IPv6 at all, and it trusts nym-api's list to say which addresses are gateways.
 
 ### 7.4 Detection in the browser: three records
 
