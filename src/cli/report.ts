@@ -5,7 +5,8 @@ import { CHAINS, reader } from '../core/chains';
 import type { FlowId } from '../core/flows';
 import { baseline, events, routed } from '../core/net';
 import { renderReport, type ReportData } from '../core/report';
-import { bnbUsd, directIp as directIp_, exitCountry, exitIp, exitNode, maskIp } from '../core/services';
+import { broadcasts, readExit, takeSendExit } from '../core/sendexit';
+import { bnbUsd, directIp as directIp_, exitCountry, exitIp, exitNode, gatewayHosts, maskIp } from '../core/services';
 import { startTunnel, stopTunnel, tunnelState } from '../core/tunnel';
 import { balances, receipt, send, warmSend } from '../core/wallet';
 import { BYPASS_LIMITS, bypassCheckSupported, watchSockets } from './bypass';
@@ -39,6 +40,7 @@ export async function runReport(o: Opts): Promise<number> {
   console.log(`Tunnel ready in ${(setupMs / 1000).toFixed(1)} s`);
 
   watch.setPhase('app');
+  watch.allowGateways(await gatewayHosts());
   const [mixIp, firstRequestMs] = await timed(exitIp);
   const country = await exitCountry();
   const node = await exitNode(mixIp).catch(() => null);
@@ -101,6 +103,17 @@ export async function runReport(o: Opts): Promise<number> {
     }
   }
 
+  // Without a key there is nothing to broadcast, so open a broadcast tunnel, read its exit and close it.
+  const exits: NonNullable<ReportData['exits']> = [];
+  const nodeOf = (ip: string) => exitNode(ip).catch(() => null);
+  if (!broadcasts.length) {
+    const t = await takeSendExit();
+    t.close();
+    exits.push({ what: 'tunnel opened and closed, no transaction in this run', readExit: await readExit(), readNode: node, sendExit: t.ip, sendNode: await nodeOf(t.ip), setupMs: t.setupMs });
+  }
+  for (const b of broadcasts) exits.push({ what: `${b.flow === 'bsc-send' ? 'BSC' : 'opBNB'} testnet \`${b.hash.slice(0, 10)}…\``, readExit: b.readExit, readNode: await nodeOf(b.readExit), sendExit: b.sendExit, sendNode: await nodeOf(b.sendExit), setupMs: b.setupMs });
+  for (const e of exits) console.log(`Exits: reads ${e.readExit}, broadcast ${e.sendExit} (${e.what})`);
+
   let directIp: string | undefined;
   if (o.baseline) {
     watch.setPhase('baseline');
@@ -131,7 +144,7 @@ export async function runReport(o: Opts): Promise<number> {
     requests,
     sourceIp: { mixnet: mixIp, exitCountry: country, exitNode: node, direct: directIp && (directIp === mixIp ? directIp : maskIp(directIp)) },
     bypass: {
-      mechanism: 'Node `diagnostics_channel`, channels `net.client.socket` and `udp.socket`, subscribed before the tunnel starts. Hosts seen in the setup phase are the tunnel; any other host in the app phase is a bypass. The same rule is enforced: in the app phase a connect to any other host, or a UDP send, is refused before it leaves (`muffle leak-test` checks this with a control run).',
+      mechanism: 'Node `diagnostics_channel`, channels `net.client.socket` and `udp.socket`, subscribed before the tunnel starts. Hosts seen in the setup phase are the tunnel; any other host in the app phase is a bypass, except an entry gateway in nym-api\'s list, which a broadcast\'s own tunnel connects to. The same rule is enforced: in the app phase a connect to any other host, or a UDP send, is refused before it leaves (`muffle leak-test` checks this with a control run).',
       rows,
       result: !supported ? 'UNSUPPORTED' : bypasses.length ? 'FAIL' : 'PASS',
       bypasses,
@@ -141,6 +154,7 @@ export async function runReport(o: Opts): Promise<number> {
     latency: [...lat.values()],
     failedSamples,
     txs,
+    exits,
     mainnet: mainnetRead,
   };
 

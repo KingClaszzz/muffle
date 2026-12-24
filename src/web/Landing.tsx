@@ -3,7 +3,7 @@ import { FLOWS, flow } from '../core/flows';
 import { Fragment, useEffect, type CSSProperties, type ReactNode } from 'react';
 import { ROUTED_HOSTS } from '../core/flows';
 import type { BypassRow } from '../core/report';
-import { MTT, REPO, agent, coldRange, control, door, leak, leakNode, mainnetProof, netlog, nymNode, onchain, replay, report, runDate, scores, seconds, short } from './data';
+import { MTT, REPO, agent, box, coldRange, control, door, identity, leak, leakNode, mainnetProof, netlog, nymNode, onchain, replay, report, runDate, scores, seconds, short } from './data';
 import { LaneView, Reveal } from './parts';
 
 const LEGEND = [
@@ -345,6 +345,73 @@ export function Landing() {
           </div>
         </section>
 
+        <section className="section" id="exits" aria-labelledby="exits-h">
+          <div className="two-col">
+            <div className="section-head">
+              <h2 id="exits-h">Every transaction gets its own exit</h2>
+              <p>
+                If your balance checks and your transactions left from one address, that address would tie them together. So Muffle opens a second tunnel for each
+                broadcast, with a new Nym identity, checks that it comes out somewhere else, uses it once and closes it.
+              </p>
+              <p className="small">
+                It hides which reads belong to a transaction, not who signed it: the sender's address is public on chain.{' '}
+                <a href="https://nym.com/docs/developers/limitations" target="_blank" rel="noreferrer">
+                  Why Nym advises it
+                </a>
+                ,{' '}
+                <a href={`${REPO}/src/core/sendexit.ts`} target="_blank" rel="noreferrer">
+                  the code
+                </a>
+                .
+              </p>
+            </div>
+            <table className="board split">
+              <thead>
+                <tr>
+                  <th>Transaction</th>
+                  <th>Reads left from</th>
+                  <th>It left from</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.exits.map((e) => {
+                  const tx = report.txs.find((t) => e.what.includes(t.hash.slice(0, 10)));
+                  const cell = (ip: string, node: { nodeId: number } | null) => (
+                    <>
+                      <span className="mono">{ip}</span>
+                      <br />
+                      {node && (
+                        <a className="small" href={nymNode(node.nodeId)} target="_blank" rel="noreferrer">
+                          Nym node {node.nodeId}
+                        </a>
+                      )}
+                    </>
+                  );
+                  return (
+                    <tr key={e.sendExit}>
+                      <td>
+                        {tx ? (
+                          <>
+                            {tx.chain}
+                            <br />
+                            <a className="mono small" href={tx.url} target="_blank" rel="noreferrer">
+                              {short(tx.hash)}
+                            </a>
+                          </>
+                        ) : (
+                          'Test tunnel, nothing sent'
+                        )}
+                      </td>
+                      <td data-label="Reads left from">{cell(e.readExit, e.readNode)}</td>
+                      <td data-label="It left from">{cell(e.sendExit, e.sendNode)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <section className="section" id="scores" aria-labelledby="scores-h">
           <div className="section-head">
             <h2 id="scores-h">High scores: what privacy costs</h2>
@@ -469,7 +536,7 @@ export function Landing() {
               <h3>And six ways out of a Node process</h3>
               <p>
                 <span className="mono">muffle rpc</span>, <span className="mono">muffle mcp</span> and the CLI run in Node, where no CSP exists. Once the tunnel is up, a
-                socket lock refuses a connection to any host the tunnel did not use, and every UDP send. The control run turns the lock off.
+                socket lock refuses every UDP send, and a connection to anything but nym-api and Nym's entry gateways. The control run turns the lock off.
               </p>
               <p>
                 <strong className="c-green">
@@ -520,6 +587,59 @@ export function Landing() {
             </table>
           </div>
         </section>
+
+        {box && (
+          <section className="section" id="box" aria-labelledby="box-h">
+            <div className="two-col">
+              <div className="section-head">
+                <h2 id="box-h">Then we took away every other way out</h2>
+                <p>
+                  A lock inside a program can only hold that program. So GitHub Actions also runs Muffle in a network box that can reach nym-api and Nym's{' '}
+                  {box.allowed.gatewayAddresses} entry gateway addresses, and nothing else. DNS is closed too. The report and the agent check still finish.
+                </p>
+                <p>
+                  <strong className="c-green">
+                    {box.left.reduce((n, d) => n + d.packets, 0).toLocaleString('en')} packets left the box, {box.left.filter((d) => !d.name).reduce((n, d) => n + d.packets, 0)} to a host
+                    that is not Nym's.
+                  </strong>
+                </p>
+                <p className="small">
+                  {day(box.at)}:{' '}
+                  <a href={`${REPO}/evidence/box-report.md`} target="_blank" rel="noreferrer">
+                    box report
+                  </a>
+                  ,{' '}
+                  <a href={`${REPO}/scripts/box.py`} target="_blank" rel="noreferrer">
+                    the box
+                  </a>
+                  .
+                </p>
+              </div>
+              <table className="board split">
+                <thead>
+                  <tr>
+                    <th>Direct path to the RPC or DNS</th>
+                    <th>In the box</th>
+                    <th>No filter (control)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {box.probes.map((p) => (
+                    <tr key={p.path}>
+                      <td>{p.path}</td>
+                      <td className={p.box ? 'fail' : 'pass'} data-label="In the box">
+                        <Flap c={0}>{p.box ? 'Got out' : 'Refused'}</Flap>
+                      </td>
+                      <td className={p.control ? 'na' : 'fail'} data-label="No filter (control)">
+                        <Flap c={1}>{p.control ? 'Got out' : 'No answer'}</Flap>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
 
         <section className="section" id="evidence" aria-labelledby="evidence-h">
           <div className="section-head">
@@ -652,7 +772,7 @@ export function Landing() {
             <pre className="code">
               <span className="c-muted">$ </span>npm run muffle -- rpc --chain bsc{'\n'}
               JSON-RPC for BSC testnet (chain id 97) at http://127.0.0.1:8545{'\n'}
-              Every call goes through the mixnet.
+              Every call goes through the mixnet, and every broadcast leaves from an exit of its own.
             </pre>
           </div>
         </section>
@@ -671,6 +791,13 @@ export function Landing() {
                 </a>{' '}
                 unchanged, inside Muffle's process. An agent in Claude, Cursor or any MCP client gets its {agent.tools} tools, and every call they make crosses the mixnet:
                 reads to the read RPCs, transactions to the broadcast RPCs. A host outside the flow table is refused, never sent direct.
+              </p>
+              <p>
+                It also gave itself an identity: ERC-8004 agent{' '}
+                <a href={identity.url} target="_blank" rel="noreferrer">
+                  {identity.agentId}
+                </a>{' '}
+                on BSC testnet, registered by one of those tools through the mixnet.
               </p>
               <p className="small">
                 {day(agent.at)}: tunnel up in {agent.tunnelMs ? seconds(agent.tunnelMs) : 'unknown time'}, and the first call waited for it. Exit{' '}
@@ -707,7 +834,7 @@ export function Landing() {
                       <td className="mono">{c.tool}</td>
                       <td data-label="Network">{c.network ? (NETWORK[c.network] ?? c.network) : ''}</td>
                       <td className={c.ok || refused ? 'pass' : 'fail'} data-label="Result">
-                        <Flap c={0}>{c.ok ? 'Through Nym' : refused ? 'Refused, not sent' : 'Failed'}</Flap>
+                        <Flap c={0}>{c.tool === 'transfer_native_token' && c.ok ? 'Preview, nothing sent' : c.ok ? 'Through Nym' : refused ? 'Refused, not sent' : 'Failed'}</Flap>
                       </td>
                       <td className="r" data-label="Time">
                         <span className="score-num">{seconds(c.ms)}</span>

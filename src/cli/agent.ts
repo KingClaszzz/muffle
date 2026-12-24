@@ -6,7 +6,7 @@
 // evidence/agent-report.md.
 
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,8 @@ import { CHAINS, type ChainKey } from '../core/chains';
 import { flow, type FlowId } from '../core/flows';
 import { direct, events, HostNotAllowed, routed, type NetEvent } from '../core/net';
 import type { BypassRow } from '../core/report';
-import { exitIp, exitNode } from '../core/services';
+import { beforeSend, broadcasts, prepareSendExit, type BroadcastRecord } from '../core/sendexit';
+import { exitIp, exitNode, gatewayHosts } from '../core/services';
 import { startTunnel, tunnelState, type TunnelState } from '../core/tunnel';
 import { broadcast } from '../core/wallet';
 import { bypassCheckSupported, watchSockets } from './bypass';
@@ -55,6 +56,11 @@ export function routeFor(url: string, body: unknown): AgentRoute {
   return { to: 'read', flow: CHAINS[target].readFlow, url: CHAINS[target].readUrl };
 }
 
+// The agent's ERC-8004 registration file, served with the site from public/agent.json.
+const AGENT_URI = 'https://muffle-mu.vercel.app/agent.json';
+const IDENTITY = new URL('../../evidence/agent-identity.json', import.meta.url);
+const ERC8004_REGISTRY = '0x8004A818BFB912233c491871b3d84c89A494BD9e'; // BSC testnet, from github.com/erc-8004/erc-8004-contracts
+
 const refused: { host: string; why: string }[] = [];
 
 async function agentFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -68,6 +74,7 @@ async function agentFetch(input: RequestInfo | URL, init?: RequestInit): Promise
   }
   // The server's RPC client aborts after 10 s, less than a first TLS handshake through the mixnet can take, and then
   // sends the call again. Give each request a minute instead.
+  if (r.to === 'read' && r.flow !== 'bsc-mainnet-read' && [JSON.parse(String(init?.body))].flat().some((c: { method?: unknown }) => beforeSend(c?.method))) prepareSendExit().catch(() => {}); // the send itself reports a failure
   if (r.to === 'read') return routed(r.flow, r.url, { ...init, signal: AbortSignal.timeout(60_000) });
   const { id, params } = JSON.parse(String(init?.body)) as { id: unknown; params: [Hex] };
   const json = (o: object) => new Response(JSON.stringify({ jsonrpc: '2.0', id, ...o }), { headers: { 'content-type': 'application/json' } });
@@ -78,7 +85,8 @@ async function agentFetch(input: RequestInfo | URL, init?: RequestInit): Promise
   }
 }
 
-type ChildLog = { tunnel: TunnelState; exit: { ip?: string; node?: number | null }; events: NetEvent[]; refused: typeof refused; sockets: { rows: BypassRow[]; bypasses: string[]; blocked: string[] } };
+type BroadcastExit = BroadcastRecord & { readNode: number | null; sendNode: number | null };
+type ChildLog = { broadcasts: BroadcastExit[]; tunnel: TunnelState; exit: { ip?: string; node?: number | null }; events: NetEvent[]; refused: typeof refused; sockets: { rows: BypassRow[]; bypasses: string[]; blocked: string[] } };
 
 export async function runMcp(log?: string): Promise<void> {
   // stdout carries the MCP protocol, so everything Muffle and the Nym client print goes to stderr (console.warn).
@@ -92,6 +100,7 @@ export async function runMcp(log?: string): Promise<void> {
   startTunnel()
     .then(async () => {
       watch.setPhase('app');
+      watch.allowGateways(await gatewayHosts());
       const s = tunnelState();
       exit.ip = await exitIp();
       exit.node = (await exitNode(exit.ip).catch(() => null))?.nodeId ?? null;
@@ -99,8 +108,10 @@ export async function runMcp(log?: string): Promise<void> {
     })
     .catch((err) => console.error(`Muffle: the tunnel failed (${err instanceof Error ? err.message : String(err)}). Nothing is sent.`));
   // An MCP client ends the session by closing stdin.
-  process.stdin.on('end', () => {
-    if (log) writeFileSync(log, JSON.stringify({ tunnel: tunnelState(), exit, events, refused, sockets: watch.finish() } satisfies ChildLog));
+  process.stdin.on('end', async () => {
+    const node = async (ip: string) => (await exitNode(ip).catch(() => null))?.nodeId ?? null;
+    const sent = await Promise.all(broadcasts.map(async (b) => ({ ...b, readNode: await node(b.readExit), sendNode: await node(b.sendExit) })));
+    if (log) writeFileSync(log, JSON.stringify({ broadcasts: sent, tunnel: tunnelState(), exit, events, refused, sockets: watch.finish() } satisfies ChildLog));
     process.exit(0);
   });
   await import(pathToFileURL(createRequire(import.meta.url).resolve('@bnb-chain/mcp')).href);
@@ -109,7 +120,7 @@ export async function runMcp(log?: string): Promise<void> {
 type Call = { tool: string; network?: string; ok: boolean; ms: number; text: string };
 
 /** Without a key (in CI, say) a throwaway key stands in: the server's read tools want one, and its address is empty. */
-export async function agentCheck(key: Hex | null, send: boolean, out: string): Promise<number> {
+export async function agentCheck(key: Hex | null, send: boolean, register: boolean, out: string): Promise<number> {
   const k = key ?? generatePrivateKey();
   const address = privateKeyToAccount(k).address;
   const log = join(tmpdir(), `muffle-agent-${process.pid}.json`);
@@ -199,6 +210,22 @@ export async function agentCheck(key: Hex | null, send: boolean, out: string): P
     }
   }
 
+  if (register) {
+    const r = await tool('register_erc8004_agent', { agentURI: AGENT_URI, network: 'bsc-testnet' });
+    if (r.ok) {
+      const { agentId, txHash } = JSON.parse(r.text) as { agentId: string; txHash: string };
+      writeFileSync(IDENTITY, JSON.stringify({ at: new Date().toISOString(), agentId, registry: ERC8004_REGISTRY, chain: 'BSC testnet (97)', agentURI: AGENT_URI, owner: address, tx: txHash, url: `${CHAINS.bsc.explorer}/tx/${txHash}` }, null, 2) + '\n');
+      console.log(`Registered as ERC-8004 agent ${agentId}: ${CHAINS.bsc.explorer}/tx/${txHash}`);
+    }
+  }
+  const identity = existsSync(IDENTITY) ? (JSON.parse(readFileSync(IDENTITY, 'utf8')) as AgentReport['identity']) : undefined;
+  if (identity) {
+    const r = await tool('get_erc8004_agent', { agentId: identity.agentId, network: 'bsc-testnet' });
+    const onChain = r.ok ? (JSON.parse(r.text) as { owner: string; tokenURI: string }) : null;
+    // The registry has to agree with our file, or the call counts as failed.
+    if (onChain?.owner.toLowerCase() !== identity.owner.toLowerCase() || onChain.tokenURI !== identity.agentURI) calls[calls.length - 1].ok = false;
+  }
+
   child.stdin.end();
   if (!ended) await new Promise((r) => child.once('exit', r));
   let childLog: ChildLog;
@@ -223,6 +250,8 @@ export async function agentCheck(key: Hex | null, send: boolean, out: string): P
     requests: childLog.events.map((e) => ({ flow: e.flow, route: e.route, host: e.host, rpc: e.rpc, ms: e.ms, status: e.status })),
     refused: childLog.refused,
     tx,
+    identity,
+    broadcasts: childLog.broadcasts,
     strayStdoutLines: stray.length,
     bypass: { result: bypass, rows: childLog.sockets.rows, bypasses: childLog.sockets.bypasses, blocked: childLog.sockets.blocked },
   };
@@ -233,7 +262,7 @@ export async function agentCheck(key: Hex | null, send: boolean, out: string): P
 
   const readsOk = calls.filter((c) => c !== offTable && c.tool !== 'get_transaction').every((c) => c.ok);
   const refusedOk = !offTable.ok && childLog.refused.length > 0;
-  return readsOk && refusedOk && bypass === 'PASS' && !stray.length && (!send || !!tx?.block) ? 0 : 1;
+  return readsOk && refusedOk && bypass === 'PASS' && !stray.length && (!send || !!tx?.block) && (!register || calls.some((c) => c.tool === 'register_erc8004_agent' && c.ok)) ? 0 : 1;
 }
 
 type AgentReport = {
@@ -247,6 +276,8 @@ type AgentReport = {
   requests: { flow: FlowId; route: string; host: string; rpc?: string[]; ms: number; status: number | 'error' }[];
   refused: { host: string; why: string }[];
   tx?: { hash: string; block?: string };
+  identity?: { agentId: string; registry: string; agentURI: string; owner: string; tx: string; url: string };
+  broadcasts: BroadcastExit[];
   strayStdoutLines: number;
   bypass: { result: string; rows: BypassRow[]; bypasses: string[]; blocked: string[] };
 };
@@ -278,6 +309,20 @@ export function renderAgentReport(d: AgentReport): string {
     '',
   ];
   if (d.tx) lines.push('## Transaction', '', `A 0.00001 tBNB transfer to the same address, previewed and confirmed through the MCP tools, signed in the server and broadcast through the mixnet: [${d.tx.hash}](${CHAINS.bsc.explorer}/tx/${d.tx.hash})${d.tx.block ? `, block ${d.tx.block}` : ', not yet in a block when the check ended'}.`, '');
+  const nodeLink = (n: number | null) => (n ? `[Nym node ${n}](https://nym.com/explorer/nym-node/${n})` : '**not in nym-api**');
+  if (d.identity)
+    lines.push('## Agent identity', '', `ERC-8004 agent ${d.identity.agentId} in the [identity registry on BSC testnet](${CHAINS.bsc.explorer}/address/${d.identity.registry}), registered by the server's own \`register_erc8004_agent\` tool, through the mixnet: [${d.identity.tx}](${d.identity.url}). This run read it back with \`get_erc8004_agent\`. Its registration file: ${d.identity.agentURI}.`, '');
+  if (d.broadcasts.length)
+    lines.push(
+      '## Exits',
+      '',
+      'Each broadcast leaves from a tunnel opened for it and then closed.',
+      '',
+      '| Transaction | Exit the reads used | Exit the broadcast used |',
+      '| --- | --- | --- |',
+      ...d.broadcasts.map((b) => `| [${b.hash.slice(0, 10)}…](${CHAINS.bsc.explorer}/tx/${b.hash}) | ${b.readExit}, ${nodeLink(b.readNode)} | ${b.sendExit}, ${nodeLink(b.sendNode)} |`),
+      '',
+    );
   lines.push(
     '## Bypass check',
     '',
@@ -285,7 +330,7 @@ export function renderAgentReport(d: AgentReport): string {
     '',
     '| Phase | Host | Connections |',
     '| --- | --- | --- |',
-    ...d.bypass.rows.map((r) => `| ${r.phase} | ${r.host} | ${r.connections} |`),
+    ...d.bypass.rows.map((r) => `| ${r.phase} | ${r.host}${r.gateway ? ' (Nym entry gateway in nym-api, for a broadcast tunnel)' : ''} | ${r.connections} |`),
     '',
   );
   return lines.join('\n');

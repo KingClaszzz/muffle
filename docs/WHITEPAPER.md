@@ -1,12 +1,12 @@
 # Muffle: network privacy for BNB Chain wallets over the Nym mixnet
 
-Version 1.3, 24 December 2026. The wallet runs on BSC testnet (chain 97) and opBNB testnet (chain 5611); the routing report also reads BSC mainnet (chain 56) through the mixnet, and the CLI sent one BSC mainnet transaction through it.
+Version 1.4, 24 December 2026. The wallet runs on BSC testnet (chain 97) and opBNB testnet (chain 5611); the routing report also reads BSC mainnet (chain 56) through the mixnet, and the CLI sent one BSC mainnet transaction through it.
 
 ## Abstract
 
 A blockchain wallet talks to servers all the time. It asks an RPC provider for balances, nonces and gas prices, asks a price API what a token is worth, and hands its signed transactions to the same providers. Every one of those requests carries the user's IP address. An RPC provider that sees a balance check for an address, from an IP, shortly before a transaction from that address arrives from the same IP, can link the address to a person's network location without reading anything on chain.
 
-Muffle is a BNB Chain wallet that sends every one of those requests through the Nym mixnet. RPC providers, the price API and every other service see a Nym exit gateway, never the user. The wallet refuses to fall back to a direct connection, blocks direct connections in the browser and in Node, and shows the user evidence of all of this from records its own code does not write. A command line tool produces a routing report with the four parts Nym's guidance asks for, a local JSON-RPC endpoint lets MetaMask, Foundry or an agent use the same routing, and BNB Chain's own MCP server runs inside Muffle with every call it makes sent through the mixnet.
+Muffle is a BNB Chain wallet that sends every one of those requests through the Nym mixnet. RPC providers, the price API and every other service see a Nym exit gateway, never the user. The wallet refuses to fall back to a direct connection, blocks direct connections in the browser and in Node, and shows the user evidence of all of this from records its own code does not write. Each transaction leaves from a different exit than the reads before it. A command line tool produces a routing report with the four parts Nym's guidance asks for, a local JSON-RPC endpoint lets MetaMask, Foundry or an agent use the same routing, and BNB Chain's own MCP server runs inside Muffle with every call it makes sent through the mixnet.
 
 This paper describes the problem, the design, how the routing is enforced and verified, what we measured, and what Muffle does not protect.
 
@@ -88,13 +88,15 @@ The code is split so that the part that touches the network is small and shared 
 | --- | --- |
 | [`src/core/flows.ts`](../src/core/flows.ts) | The table of every destination, its route and its reason |
 | [`src/core/net.ts`](../src/core/net.ts) | The only module allowed to open a connection. `routed()` and `direct()` |
-| [`src/core/tunnel.ts`](../src/core/tunnel.ts) | Starts the mix-fetch tunnel and watches it for a silent exit |
+| [`src/core/tunnel.ts`](../src/core/tunnel.ts) | Starts the mix-fetch tunnel, watches it for a silent exit, and opens the extra tunnels for broadcasts |
+| [`src/core/sendexit.ts`](../src/core/sendexit.ts) | Finds an unused exit for each broadcast |
 | [`src/core/wallet.ts`](../src/core/wallet.ts) | Balances, history, sending, broadcasting, built on viem over `routed()` |
 | [`src/core/keystore.ts`](../src/core/keystore.ts) | Encrypts the private key with the user's password |
 | [`src/web/guard.ts`](../src/web/guard.ts), [`src/core/csp.ts`](../src/core/csp.ts) | Browser leak guard and Content Security Policy |
 | [`src/web/ledger.ts`](../src/web/ledger.ts) | The connection ledger, read from the browser's Resource Timing record |
 | [`src/cli/report.ts`](../src/cli/report.ts), [`src/cli/bypass.ts`](../src/cli/bypass.ts) | The routing report and the Node bypass check |
 | [`src/cli/rpc.ts`](../src/cli/rpc.ts) | The local JSON-RPC endpoint for other wallets |
+| [`scripts/box.py`](../scripts/box.py) | Runs any of this in a network that can reach only Nym |
 
 There is no backend. The web wallet is static files; the key is encrypted in the browser and never leaves it.
 
@@ -114,7 +116,7 @@ Every destination is declared once, in [`src/core/flows.ts`](../src/core/flows.t
 | Echo service | mixnet | `api.ipify.org` |
 | Exit country lookup | mixnet | `api.country.is` |
 | Echo service, direct | clearnet | `api4.ipify.org`, only after the user agrees, to show the difference |
-| Nym API topology | clearnet | `validator.nymtech.net`, needed before a tunnel exists |
+| Nym API topology | clearnet | `validator.nymtech.net`, needed before each tunnel exists |
 | Nym entry gateway | clearnet | `*:9001`, the mixnet connection itself |
 | App host | clearnet | the site serving the page; none with `muffle serve` |
 
@@ -136,28 +138,28 @@ The direct echo uses a different host name from the routed echo on purpose. If b
 
 ### 5.2 One door, closed by default
 
-Every request in Muffle goes through one of two functions in [`src/core/net.ts`](../src/core/net.ts#L138-L157):
+Every request in Muffle goes through one of two functions in [`src/core/net.ts`](../src/core/net.ts#L149-L168):
 
 ```ts
 /** Send a request through the mixnet. Fails closed: if the tunnel never becomes ready, nothing goes out. */
-export async function routed(id: FlowId, url: string, init?: RequestInit): Promise<Response> {
+export async function routed(id: FlowId, url: string, init?: RequestInit, via?: Via): Promise<Response> {
   if (flow(id).route !== 'mixnet') throw new HostNotAllowed(`flow ${id} is not a mixnet flow`);
   checkHost(id, url);
-  const f = await waitReady();
+  const f = via?.fetch ?? (await waitReady());
   try {
-    return await send(id, 'mixnet', url, init, f);
+    return await send(id, 'mixnet', url, init, f, via?.tunnel);
   } catch (err) {
     // The first request to a host through the mixnet sometimes times out. A read is safe to repeat once, through the
     // tunnel only. A broadcast is not repeated here: it already goes to several RPCs at once.
     if (!mix || rpcMethods(init?.body)?.includes('eth_sendRawTransaction')) throw err;
-    return send(id, 'mixnet', url, init, mix);
+    return send(id, 'mixnet', url, init, via?.fetch ?? mix, via?.tunnel);
   }
 }
 
 /** A direct request, only for flows the table marks clearnet, and only when the caller passes the user's consent. */
 export async function direct(id: FlowId, url: string, consent: { userAgreed: true }, init?: RequestInit): Promise<Response> {
   if (flow(id).route !== 'clearnet' || !consent.userAgreed) throw new HostNotAllowed(`flow ${id} may not go direct`);
-  return send(id, 'clearnet', url, init, globalThis.fetch.bind(globalThis));
+  return send(id, 'clearnet', url, init, platformFetch);
 }
 ```
 
@@ -179,16 +181,16 @@ The wallet uses viem for everything on chain. Its HTTP transport accepts a custo
 
 ### 5.4 Reads and broadcasts on different providers
 
-Reads (balances, nonce, gas, receipts, logs) use one provider. Signed transactions go to a different set of providers, all at once ([`src/core/wallet.ts`](../src/core/wallet.ts#L96-L116)):
+Reads (balances, nonce, gas, receipts, logs) use one provider. Signed transactions go to a different set of providers, all at once ([`src/core/wallet.ts`](../src/core/wallet.ts#L99-L124)):
 
 ```ts
-export async function broadcast(chain: ChainKey, raw: Hex): Promise<Hex> {
-  const info = CHAINS[chain];
+export async function broadcastTo(flow: FlowId, urls: string[], raw: Hex): Promise<Hex> {
+  const exit = await takeSendExit();
   const hash = keccak256(raw);
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_sendRawTransaction', params: [raw] });
   const results = await Promise.allSettled(
-    info.sendUrls.map(async (url) => {
-      const res = await routed(info.sendFlow, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    urls.map(async (url) => {
+      const res = await routed(flow, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, exit);
       const j = (await res.json()) as { result?: string; error?: { message?: string } };
       if (j.error) {
         // A second provider that already has the transaction from the first is not a failure.
@@ -198,8 +200,11 @@ export async function broadcast(chain: ChainKey, raw: Hex): Promise<Hex> {
       return j.result as Hex;
     }),
   );
-  const ok = results.find((r) => r.status === 'fulfilled');
-  if (ok) return hash;
+  exit.close();
+  if (results.some((r) => r.status === 'fulfilled')) {
+    broadcasts.push({ hash, flow, readExit: await readExit(), sendExit: exit.ip, setupMs: exit.setupMs, at: Date.now() });
+    return hash;
+  }
   const first = results[0] as PromiseRejectedResult;
   throw first.reason instanceof Error ? first.reason : new Error(String(first.reason));
 }
@@ -207,9 +212,36 @@ export async function broadcast(chain: ChainKey, raw: Hex): Promise<Hex> {
 
 The provider that watched an address's balance checks is not the one that receives its transaction. Since both paths leave from Nym exits, neither provider learns the user's IP; splitting them also keeps a single provider from holding the full sequence of reads followed by the send. The hash is computed locally from the signed bytes, so the wallet does not depend on any one provider's answer.
 
-The first request to a new host through the mixnet pays for a TLS handshake over five hops, 6 to 16 seconds in our runs. The wallet opens the broadcast connections in the background (`warmSend`) while the user is still filling in the form, so that cost is not paid when they press Send.
+The first request to a new host through the mixnet pays for a TLS handshake over five hops, 6 to 16 seconds in our runs. The wallet opens the broadcast tunnel and its connections in the background (`warmSend`) while the user is still filling in the form, so most of that cost is not paid when they press Send.
 
-### 5.5 A failed read is an error, not a zero
+### 5.5 Every broadcast has its own exit
+
+Two providers are not enough if both see the same exit address at about the same time. Nym's limitations page says it plainly: "Requests through one exit gateway stay linkable to each other at the destination" [15]. Its advice is to rotate the exit.
+
+mix-fetch allows one tunnel per WebAssembly instance, and does not say how to rotate. Muffle loads the client module a second time under a URL with a new fragment ([`src/core/nym.ts`](../src/core/nym.ts)). Both browsers and Node treat that as a separate module with its own WebAssembly memory, so a second tunnel runs next to the first with its own random client identity. In a browser the file must come from the cache: if the page host were asked for it again, that host would see the user's own address at the moment of every transaction. An early version did exactly that. The built files are now served with an immutable cache header, and in a check with Chrome on 24 December 2026, opening a broadcast tunnel and sending made no request to the page host.
+
+For each broadcast Muffle opens such a tunnel, asks the echo service through both which address it comes out at, and accepts it only if neither the reads nor an earlier broadcast in the session used that address. It tries three times. If none qualifies, it sends nothing and says so. The signed transaction goes out through the new tunnel, which is then closed ([`src/core/sendexit.ts`](../src/core/sendexit.ts)):
+
+```ts
+      const opening = d.open().then((x) => (t = x));
+      const [readIp, ip] = await Promise.all([d.readIp(), opening.then(d.ip)]);
+      if (ip !== readIp && !d.used.has(ip)) return { ...t!, ip };
+```
+
+The wallet, the CLI, `muffle rpc` and `muffle mcp` all broadcast through this function. A tunnel takes about 7 to 30 seconds to open, so it is opened when a send becomes likely: when the send form has a funded account, or when a connected wallet or agent asks for a gas estimate or a nonce.
+
+Measured on 24 December 2026, every address found in nym-api:
+
+| Transaction | Reads left from | It left from |
+| --- | --- | --- |
+| Routing report, BSC testnet, [0x05e757be…96fa](https://testnet.bscscan.com/tx/0x05e757beda99e56ae121bcce532340b8e7735093fe99d6c1b12094d1e2c396fa) | 91.226.227.29, node 3264 | 152.53.82.11, node 2989 |
+| Routing report, opBNB testnet, [0x40182eed…acf2](https://testnet.opbnbscan.com/tx/0x40182eed34b31105fb731c5e123325060415a465a6fa7190994c7ebd7b25acf2) | 91.226.227.29, node 3264 | 128.140.106.90, node 2542 |
+| Agent transfer, [0x254014af…3f38](https://testnet.bscscan.com/tx/0x254014af6e81f51aee8f3ee073fb3abe28d7bad046e5a83086e88bfb46ba3f38) | 185.100.86.123, node 2910 | 46.62.247.165, node 2832 |
+| Agent registration, [0xa24b01a3…6ded](https://testnet.bscscan.com/tx/0xa24b01a325f01ce279402624b24c3038c6881df090b6ad2bf808d546ccc66ded) | 185.100.86.123, node 2910 | 46.29.238.235, node 1910 |
+
+This removes one link, not all of them. The broadcast provider cannot tie the transaction to the balance checks, or to another transaction, by address. The echo service sees that both exits asked for their address, but gets no wallet data. The sender's address inside the transaction is still public on chain, and a provider that serves both could still compare addresses and timing, which is why the reads and the broadcast also go to different providers.
+
+### 5.6 A failed read is an error, not a zero
 
 During testing an exit stopped answering and every read failed. The wallet showed a balance of 0. The cause was Multicall3 with `allowFailure: true`: when the request itself fails, viem marks every call as failed instead of throwing, and the code mapped a failed call to `0n`. A privacy tool that shows wrong data when the network misbehaves teaches users to distrust it, so a failed native balance read now throws, and the wallet shows the error with a Refresh button:
 
@@ -261,7 +293,7 @@ Nym's integration guide asks for three kinds of check: detection (routing code r
 
 The routing report asks the same echo service for the source address twice, once through the mixnet and once directly, and compares them. In the wallet, the direct comparison runs only after the user agrees, and the real address is never stored.
 
-Two different addresses only show that the request left from somewhere else. Nym's guide goes further: "To confirm a Nym exit, compare the address with the exit gateway's IP address." Muffle looks the echoed address up in nym-api's list of described nodes and names the node that owns it ([`src/core/services.ts`](../src/core/services.ts#L29-L42)):
+Two different addresses only show that the request left from somewhere else. Nym's guide goes further: "To confirm a Nym exit, compare the address with the exit gateway's IP address." Muffle looks the echoed address up in nym-api's list of described nodes and names the node that owns it ([`src/core/services.ts`](../src/core/services.ts#L53-L62)):
 
 ```ts
 /** Find the registered Nym node that owns an address, in nym-api's list of described nodes. */
@@ -271,13 +303,14 @@ export function matchExit(nodes: Described[], ip: string): ExitNode | null {
 }
 ```
 
-The lookup uses the same nym-api host the tunnel already contacted during setup, so it tells that host nothing new. It is declared in the flow table and appears in the bypass check's records as one app-phase connection to `validator.nymtech.net`.
+The lookup uses the same nym-api host the tunnel already contacted during setup, so it tells that host nothing new. It is declared in the flow table. In the bypass check's records it is part of the app-phase connections to `validator.nymtech.net`; the rest come from the broadcast tunnels, which fetch the gateway list when they open.
 
 Every exit we checked was a registered Nym node with the IPR exit role:
 
 | Exit address | Nym node | Host name | Seen in |
 | --- | --- | --- | --- |
-| 185.99.2.145 | 3091 | nym-exit.bosnia.nymtech.net.ar | Routing report, 23 Dec |
+| 91.226.227.29 | 3264 | node-06.privacymeow.fyi | Routing report, 24 Dec |
+| 185.99.2.145 | 3091 | nym-exit.bosnia.nymtech.net.ar | Routing report, 23 Dec (last run) |
 | 185.254.197.122 | 3477 | nym-exit.ua12.bhsysmx.st | Routing report, 23 Dec (earlier run) |
 | 37.221.208.171 | 2307 | nym-exit.hungary.vornebo.link | Routing report, 23 Dec (first run) |
 | 128.127.180.238 | 2769 | stake-07.turquoiselab.io | Routing report, 16 Dec |
@@ -296,7 +329,7 @@ Every exit we checked was a registered Nym node with the IPR exit role:
 
 ### 7.2 Detection and blocking in Node
 
-The CLI subscribes to Node's `diagnostics_channel` before the tunnel starts and records every new TCP socket (`net.client.socket`) and every UDP socket (`udp.socket`), tagged by phase ([`src/cli/bypass.ts`](../src/cli/bypass.ts#L23-L66)). Hosts seen while the tunnel is being set up are the tunnel. Any other host contacted while the app runs is a bypass, and so is any UDP socket, since Muffle makes no UDP requests; a stray UDP socket would most likely be DNS or QUIC outside the mixnet.
+The CLI subscribes to Node's `diagnostics_channel` before the tunnel starts and records every new TCP socket (`net.client.socket`) and every UDP socket (`udp.socket`), tagged by phase ([`src/cli/bypass.ts`](../src/cli/bypass.ts#L40-L66)). Hosts seen while the tunnel is being set up are the tunnel. Any other host contacted while the app runs is a bypass, except an entry gateway in nym-api's list, which a broadcast's own tunnel connects to. So is any UDP socket, since Muffle makes no UDP requests; a stray UDP socket would most likely be DNS or QUIC outside the mixnet.
 
 ```ts
   // Muffle makes no UDP requests, so any UDP socket after setup (QUIC, DNS) is a bypass.
@@ -308,12 +341,12 @@ The CLI subscribes to Node's `diagnostics_channel` before the tunnel starts and 
 
 Nym notes that this channel needs Node 22.17 or later; earlier versions can report PASS for a real bypass. The report refuses to call a run on an older Node a pass and prints UNSUPPORTED instead. Our report run used Node 22.24.0 and passed. A unit test opens a UDP socket in the app phase and checks that it is reported as a bypass.
 
-Detection alone tells you after the fact. Node has no CSP, so Muffle adds a lock in the same module ([`src/cli/bypass.ts`](../src/cli/bypass.ts#L67-L78)). Once the tunnel is up, `net.Socket.prototype.connect` refuses any host:port the tunnel did not use during setup, before a packet leaves, and `dgram.Socket.prototype.send` refuses every UDP send. http, https, tls, undici's fetch and Node's WebSocket all connect through that method, so one check covers them. Loopback stays open, because `muffle rpc` and `muffle mcp` talk to local clients.
+Detection alone tells you after the fact. Node has no CSP, so Muffle adds a lock in the same module ([`src/cli/bypass.ts`](../src/cli/bypass.ts#L70-L80)). Once the tunnel is up, `net.Socket.prototype.connect` refuses any host:port that is neither one the tunnel used during setup nor an entry gateway in nym-api's list, before a packet leaves, and `dgram.Socket.prototype.send` refuses every UDP send. http, https, tls, undici's fetch and Node's WebSocket all connect through that method, so one check covers them. Loopback stays open, because `muffle rpc` and `muffle mcp` talk to local clients.
 
 ```ts
     net.Socket.prototype.connect = function (this: Socket, ...args: unknown[]) {
       const dest = connectTarget(args);
-      if (locked && phase === 'app' && dest && !LOOPBACK.test(dest) && !seen.some((s) => s.phase === 'setup' && s.host === dest)) {
+      if (locked && phase === 'app' && dest && !LOOPBACK.test(dest) && !gateways.has(dest.toLowerCase()) && !seen.some((s) => s.phase === 'setup' && s.host === dest)) {
         blocked.push(dest);
         process.nextTick(() => this.destroy(new BlockedConnection(`Muffle blocked a direct connection to ${dest}`)));
         return this;
@@ -322,7 +355,7 @@ Detection alone tells you after the fact. Node has no CSP, so Muffle adds a lock
     } as typeof connect;
 ```
 
-`muffle leak-test` checks the lock the way the browser control run checks the CSP: six ways out of the process, tried after the tunnel is up, first with the lock and then without it. A path counts as reaching the host if it got an answer or Node reported a new connection to the host. On Node 22.24.0, 23 Dec 2026:
+`muffle leak-test` checks the lock the way the browser control run checks the CSP: six ways out of the process, tried after the tunnel is up, first with the lock and then without it. A path counts as reaching the host if it got an answer or Node reported a new connection to the host. On Node 22.24.0, 24 Dec 2026:
 
 | Path | Lock on | Lock off (control) |
 | --- | --- | --- |
@@ -335,7 +368,21 @@ Detection alone tells you after the fact. Node has no CSP, so Muffle adds a lock
 
 The record is [`evidence/leak-test-node.json`](../evidence/leak-test-node.json). The lock covers this process only, and cannot stop a native addon that opens its own sockets.
 
-### 7.3 Detection in the browser: three records
+### 7.3 Enforcement from outside the process
+
+Nym's integration guide is direct about this limit: in Node, "no in-process mechanism gives enforcement" [1]. A lock written in JavaScript can only hold code that goes through JavaScript.
+
+[`scripts/box.py`](../scripts/box.py) puts the wall outside. It creates a Linux network namespace whose only route leads through a second namespace with a packet filter. The filter lets through nym-api and the entry gateway addresses nym-api lists, on their WebSocket port, and refuses everything else, for every program and every user inside, DNS included. The commands given to it run in that box: the routing report and the agent check. If Muffle needed any other host, they would fail.
+
+Three things make the result checkable:
+
+- Seven direct paths are tried on purpose from inside: curl, curl as root after flushing the box's own firewall, Python, OpenSSL, bash, the system resolver and a UDP DNS query. With Node in the box it adds fetch, a worker thread and a child process.
+- The same paths run first in an identical box without the filter, and all have to get out. Otherwise the test proves nothing and fails.
+- Every packet that passes the filter is captured and counted by destination. One packet to an address that is not Nym's fails the run.
+
+Tested with the seven paths on 24 December 2026 on Linux under WSL2: none got out of the box and all seven got out of the control. GitHub Actions runs the box with Muffle inside it every day and on demand ([`routing-report.yml`](../.github/workflows/routing-report.yml)); each run's summary has the full report. The box covers IPv4 and has no IPv6 at all, and it trusts nym-api's list to say which addresses are gateways.
+
+### 7.4 Detection in the browser: three records
 
 **The connection ledger.** The wallet reads `performance.getEntriesByType('resource')`, the browser's own record of what the page loaded, and checks each origin against the flow table ([`src/web/ledger.ts`](../src/web/ledger.ts#L12-L27)). A routed host in that record is a leak. One detail mattered: Chrome also records an image or script that CSP refused, with a duration of 0. Without handling it, pressing the leak test made the ledger report a leak that never happened:
 
@@ -355,7 +402,7 @@ The ledger does not see requests made inside the mixnet worker, which are the ga
 
 `muffle rpc --chain bsc` starts a JSON-RPC endpoint on 127.0.0.1:8545. Reads go to the read RPC and `eth_sendRawTransaction` goes to every broadcast RPC, all through the mixnet. MetaMask, Rabby, Foundry (`--rpc-url`), a viem script or an AI agent can use it as a normal RPC.
 
-Two details made this work with a real wallet. MetaMask validates a custom network by calling `eth_chainId` from its extension origin, which needs CORS; the first attempt failed with "Invalid RPC URL". The endpoint now answers wallet extensions and refuses web pages, so a site the user visits cannot use their local RPC ([`src/cli/rpc.ts`](../src/cli/rpc.ts#L32)):
+Two details made this work with a real wallet. MetaMask validates a custom network by calling `eth_chainId` from its extension origin, which needs CORS; the first attempt failed with "Invalid RPC URL". The endpoint now answers wallet extensions and refuses web pages, so a site the user visits cannot use their local RPC ([`src/cli/rpc.ts`](../src/cli/rpc.ts#L33)):
 
 ```ts
 export const walletOrigin = (o: string | undefined) => !!o && /^(chrome-extension|moz-extension):\/\//.test(o);
@@ -369,9 +416,13 @@ We sent a transfer from MetaMask with this endpoint as its network RPC. The serv
 
 Agents increasingly reach a chain through MCP tools rather than an RPC URL. BNB Chain publishes its own MCP server, [`@bnb-chain/mcp`](https://github.com/bnb-chain/bnbchain-mcp) [14], with 49 tools for BSC, opBNB and Greenfield. It picks its RPC from a built-in list and has no setting to change it, and its BSC testnet default is on port 8545, which Nym exits do not carry.
 
-`muffle mcp` runs that server unchanged, inside Muffle's process ([`src/cli/agent.ts`](../src/cli/agent.ts#L37-L56)). Before the server loads, its global `fetch` is replaced: a call to one of its BNB RPCs goes to the matching read flow, `eth_sendRawTransaction` to the broadcast RPCs, the Nym client's own nym-api calls to their declared flow, and any other host is refused. The socket lock runs too. stdout carries the MCP protocol, so every log line goes to stderr.
+`muffle mcp` runs that server unchanged, inside Muffle's process ([`src/cli/agent.ts`](../src/cli/agent.ts#L37-L57)). Before the server loads, its global `fetch` is replaced: a call to one of its BNB RPCs goes to the matching read flow, `eth_sendRawTransaction` to the broadcast RPCs, the Nym client's own nym-api calls to their declared flow, and any other host is refused. The socket lock runs too. stdout carries the MCP protocol, so every log line goes to stderr.
 
-`muffle agent-check` starts `muffle mcp` the way an MCP client does and calls its tools. In the run on 23 Dec 2026, the tunnel came up in 10.4 s with exit `141.227.135.100` (Nym node 180). Block and balance reads on BSC testnet, opBNB testnet and BSC mainnet went through the mixnet; a balance read on Ethereum was refused because its RPC is not in the flow table; and a 0.00001 tBNB transfer, previewed and confirmed through the server's own tools, was broadcast through the mixnet ([0xe12880ba…0f86](https://testnet.bscscan.com/tx/0xe12880ba3c47f745760bef1abba8381c14ad32035437033aa0c608c4618c0f86), block 150130566). The bypass check passed and nothing else was written to stdout. The record is [`evidence/agent-report.md`](../evidence/agent-report.md).
+`muffle agent-check` starts `muffle mcp` the way an MCP client does and calls its tools. In the run on 24 Dec 2026, the tunnel came up in 9.6 s with exit `185.100.86.123` (Nym node 2910). Block and balance reads on BSC testnet, opBNB testnet and BSC mainnet went through the mixnet; a balance read on Ethereum was refused because its RPC is not in the flow table; and a 0.00001 tBNB transfer, previewed and confirmed through the server's own tools, was broadcast through the mixnet ([0x254014af…3f38](https://testnet.bscscan.com/tx/0x254014af6e81f51aee8f3ee073fb3abe28d7bad046e5a83086e88bfb46ba3f38), block 150314503). The bypass check passed and nothing else was written to stdout. The record is [`evidence/agent-report.md`](../evidence/agent-report.md).
+
+### 8.2 An identity for the agent
+
+ERC-8004 gives an agent an on-chain identity: a token in a registry that points to a file describing the agent [16]. In the same run, the server's own `register_erc8004_agent` tool registered Muffle's agent on BSC testnet as [agent 3419](https://testnet.bscscan.com/tx/0xa24b01a325f01ce279402624b24c3038c6881df090b6ad2bf808d546ccc66ded), and `get_erc8004_agent` read it back. The registration left through an exit of its own, so the registry learns the agent's address and the RPC does not learn where the agent runs. The registration file is [`public/agent.json`](../public/agent.json), served by the site. It lists no public endpoint, because `muffle mcp` runs on the user's machine.
 
 ## 9. Key handling
 
@@ -381,26 +432,31 @@ The private key is encrypted with the user's password before it is stored in `lo
 
 ### 10.1 Latency
 
-From the routing report of 23 December 2026, Node 22.24.0, `@nymproject/mix-fetch` 3.1.2, 20 runs per call, p95 by nearest rank ([`evidence/routing-report.md`](../evidence/routing-report.md)):
+From the routing report of 24 December 2026, Node 22.24.0, `@nymproject/mix-fetch` 3.1.2, 20 runs per call, p95 by nearest rank ([`evidence/routing-report.md`](../evidence/routing-report.md)):
 
 | Flow | Call | Mixnet median | Mixnet p95 | Direct median |
 | --- | --- | --- | --- | --- |
-| BSC testnet read RPC | `eth_blockNumber` | 0.79 s | 2.33 s | 0.20 s |
-| BSC testnet read RPC | balances (Multicall3 `eth_call`) | 0.92 s | 2.51 s | not measured |
-| opBNB testnet read RPC | `eth_blockNumber` | 0.89 s | 1.39 s | 0.23 s |
-| BSC mainnet read RPC | `eth_blockNumber` | 0.74 s | 2.22 s | 0.13 s |
-| BNB/USD price | `GET ticker/price` | 0.99 s | 1.16 s | 0.10 s |
-| Echo service | `GET ip` | 0.93 s | 2.14 s | 0.28 s |
-| BSC testnet broadcast | sign, prepare and broadcast | 1.75 s | one sample | not measured |
-| opBNB testnet broadcast | sign, prepare and broadcast | 1.92 s | one sample | not measured |
+| BSC testnet read RPC | `eth_blockNumber` | 0.69 s | 0.92 s | 0.19 s |
+| BSC testnet read RPC | balances (Multicall3 `eth_call`) | 0.67 s | 0.80 s | not measured |
+| opBNB testnet read RPC | `eth_blockNumber` | 0.65 s | 1.05 s | 0.22 s |
+| BSC mainnet read RPC | `eth_blockNumber` | 0.63 s | 0.81 s | 0.10 s |
+| BNB/USD price | `GET ticker/price` | 0.82 s | 1.00 s | 0.09 s |
+| Echo service | `GET ip` | 0.70 s | 0.93 s | 0.27 s |
+| BSC testnet broadcast | sign, prepare and broadcast | 1.66 s | one sample | not measured |
+| opBNB testnet broadcast | sign, prepare and broadcast | 1.84 s | one sample | not measured |
 
-Setting up the tunnel took 7.7 seconds in that run, and the first request after it 10.6 seconds; the 20 samples per call are taken after that first request. Over the routing report runs so far, setup in Node has ranged from 7.7 to 36.8 seconds; one agent check waited 221 seconds for its tunnel. In browser runs the tunnel took between 15 and 59 seconds; on the public deployment it took 20.9 seconds. After the first request, calls cost roughly 0.5 to 1 second more than direct ones. For a wallet, where a person reads a balance and then decides, that is usable; for trading it would not be, which is why the Nym track excludes MEV-sensitive swaps.
+Setting up the tunnel took 6.9 seconds in that run, and the first request after it 4.7 seconds; the 20 samples per call are taken after that first request. The broadcast rows do not include the broadcast's own tunnel, which was opened while the transaction was being prepared and took 7.9 and 9.0 seconds. In the web wallet, a transfer sent the same day was confirmed 12.0 seconds after pressing Send, most of it the first connection from the new exit. Over the routing report runs so far, setup in Node has ranged from 6.9 to 36.8 seconds; one agent check waited 221 seconds for its tunnel. In browser runs the tunnel took between 15 and 59 seconds; on the public deployment it took 20.9 seconds. After the first request, calls cost roughly 0.4 to 1 second more than direct ones. For a wallet, where a person reads a balance and then decides, that is usable; for trading it would not be, which is why the Nym track excludes MEV-sensitive swaps.
 
 ### 10.2 Transactions sent through the mixnet
 
 | What | Chain | Transaction |
 | --- | --- | --- |
 | Zero-value transfer to its own address from a fresh key, `muffle mainnet-proof`, 24 Dec | BSC mainnet | [0x5d0c1edf…9b0d](https://bscscan.com/tx/0x5d0c1edf8cb18e56fb777626ad3f7507e052a01d0f3875007c76882efff89b0d) |
+| tBNB transfer from the routing report, 24 Dec | BSC testnet | [0x05e757be…96fa](https://testnet.bscscan.com/tx/0x05e757beda99e56ae121bcce532340b8e7735093fe99d6c1b12094d1e2c396fa) |
+| tBNB transfer from the routing report, 24 Dec | opBNB testnet | [0x40182eed…acf2](https://testnet.opbnbscan.com/tx/0x40182eed34b31105fb731c5e123325060415a465a6fa7190994c7ebd7b25acf2) |
+| tBNB transfer from the web wallet, with its own exit, 24 Dec | BSC testnet | [0xeb3f8f03…3236](https://testnet.bscscan.com/tx/0xeb3f8f03ffe3bb2e3066e6ee06ca79b15e6bef7d39a7fae46c7f059395f23236) |
+| Transfer by BNB Chain's MCP server, via `muffle mcp`, 24 Dec | BSC testnet | [0x254014af…3f38](https://testnet.bscscan.com/tx/0x254014af6e81f51aee8f3ee073fb3abe28d7bad046e5a83086e88bfb46ba3f38) |
+| ERC-8004 registration of agent 3419, via `muffle mcp`, 24 Dec | BSC testnet | [0xa24b01a3…6ded](https://testnet.bscscan.com/tx/0xa24b01a325f01ce279402624b24c3038c6881df090b6ad2bf808d546ccc66ded) |
 | tBNB transfer from the routing report, 23 Dec | BSC testnet | [0x5b7e30d0…b658](https://testnet.bscscan.com/tx/0x5b7e30d0786a63a94fc62184b8143860aa934aff81e04baab4a6ff173649b658) |
 | tBNB transfer from the routing report, 23 Dec | opBNB testnet | [0xd32bdd8b…7db9](https://testnet.opbnbscan.com/tx/0xd32bdd8b7d3259e05d66a57ca5a8435ec5489ff785dc4683038eb07b53fb7db9) |
 | tBNB transfer from an earlier routing report, 23 Dec | BSC testnet | [0xa660cb92…851d](https://testnet.bscscan.com/tx/0xa660cb92eacb76e84fed76a557a44e8b6387890f257e0351a50aff6369c2851d) |
@@ -422,25 +478,27 @@ The Muffle Test Token (MTT) lets anyone test token transfers without asking for 
 
 ### 10.3 Tests
 
-54 automated tests cover the fail-closed behaviour, the single retry, the host allow-list, the in-flight limit, the static ban on network calls outside `net.ts`, the CSP, the keystore, testnet-only chains, the log query range, the connection ledger, the exit check, the UDP bypass, the RPC endpoint's origin rule, a failed balance read, the report format with its p95, the socket lock (a blocked connect, every form of `Socket#connect` arguments, Node restored afterwards), and where `muffle mcp` sends each kind of request. GitHub Actions runs them on every push, then builds the site and runs the browser leak test with its control run. We also ran a browser test script against the production build: 54 checks from creating a wallet to sending, minting, bridging, the leak test, Reveal and a new exit. Its most recent run passed 53; the one failure was the script looking for the exit country before the lookup had returned. The script drives a local Chrome with our test key, so it is not part of the repository.
+62 automated tests cover the fail-closed behaviour, the single retry, the host allow-list, the in-flight limit, the static ban on network calls outside `net.ts`, the CSP, the keystore, testnet-only chains, the log query range, the connection ledger, the exit check, the UDP bypass, the RPC endpoint's origin rule, a failed balance read, the report format with its p95, the socket lock (a blocked connect, every form of `Socket#connect` arguments, Node restored afterwards, only listed gateways let through), the separate exit for each broadcast (a shared exit is refused, and nothing is sent when no other is found), and where `muffle mcp` sends each kind of request. GitHub Actions runs them on every push, then builds the site and runs the browser leak test with its control run. We also ran a browser test script against the production build: 54 checks from creating a wallet to sending, minting, bridging, the leak test, Reveal and a new exit. Its most recent run passed 53; the one failure was the script looking for the exit country before the lookup had returned. The script drives a local Chrome with our test key, so it is not part of the repository.
 
 ## 11. Limitations
 
 - **The wallet is testnet only.** It refuses other chain ids. Mainnet appears only in the CLI: reads in the routing report, and `muffle mainnet-proof`, which sends one zero-value transfer to its own address from a separate key. A mainnet wallet needs a review of the RPC providers and a decision on how to fund the user's first transaction without linking it to their identity.
-- **Latency and exits vary.** Tunnel setup ranged from 15 to 59 seconds in our tests. Once, five exits in a row failed to answer and setup failed; the wallet now tries up to ten. Once, an exit accepted the tunnel and then went silent; the wallet detects this within seconds, stops sending and offers a reconnect, which reloads the page because mix-fetch allows one tunnel per WebAssembly instance.
+- **Latency and exits vary.** Tunnel setup ranged from 15 to 59 seconds in our tests. Once, five exits in a row failed to answer and setup failed; the wallet now tries up to ten. Once, an exit accepted the tunnel and then went silent; the wallet detects this within seconds, stops sending and offers a reconnect, which reloads the page so that nothing from the old identity is kept.
 - **The exit sees destinations.** The exit gateway knows which RPC host is being contacted and sees an encrypted TLS stream. Request sizes and timing at the exit are not padded by Muffle.
-- **The page host and nym-api see the user's IP.** The page host sees it once when the page loads; running `muffle serve` locally removes that. nym-api sees it when the tunnel fetches the gateway list, as for every Nym client.
+- **The page host and nym-api see the user's IP.** The page host sees it once when the page loads; running `muffle serve` locally removes that. If the browser has dropped the Nym client from its cache by the time you send, it is fetched from the page host again. nym-api sees it when the tunnel fetches the gateway list, as for every Nym client.
 - **The browser is not the page.** Muffle routes the page's own requests. The browser's own traffic and other tabs are untouched. Explorer links open outside the mixnet, and the wallet says so next to them.
 - **History is recent only.** Public RPCs cap log queries (10,000 blocks on BSC testnet), so on-chain history covers about 70 minutes on BSC testnet and 2.8 hours on opBNB testnet. The wallet keeps its own list of what it sent.
-- **The Node lock covers this process.** It works on Node's socket methods, so a native addon or a child process that opens its own sockets is outside it. Muffle starts neither.
+- **The Node lock covers this process.** It works on Node's socket methods, so a native addon or a child process that opens its own sockets is outside it. Muffle starts neither. The network box (section 7.3) has no such gap, but it needs Linux and root, so it is a test and a server setup, not something the wallet's user runs.
+- **A separate exit does not hide the sender.** It removes the link by IP address between reads and a broadcast. The address that signed the transaction is on chain for everyone.
+- **A broadcast costs a second tunnel.** If it is not ready when the user presses Send, the send waits for it.
 - **`muffle mcp` routes BNB RPC calls only.** Tools that need another host, such as Greenfield storage providers, ENS on Ethereum or the dApp search, are refused rather than sent direct.
 
 ## 12. Next steps
 
-- Pin or rotate exits on purpose, using nym-api's node descriptions that Muffle already reads, so a user can avoid an exit that is slow or in a jurisdiction they do not want.
+- Choose exits on purpose, using nym-api's node descriptions that Muffle already reads, so a user can avoid an exit that is slow or in a jurisdiction they do not want.
 - Run the CLI and `muffle rpc` on `smolmix`, Nym's TCP and UDP tunnel, which would let agents route raw sockets and DNS, not only HTTPS.
 - A mainnet build of the wallet with the same checks, after the provider review above.
-- Rotate the exit per broadcast in `muffle rpc`, as Nym's integration guidance suggests [13], so the broadcast provider cannot link two transactions by exit address. Today the CLI gets a new exit per process and the web wallet per page load.
+- Run `muffle rpc` in the network box as a small self-hosted gateway for a team or a group of agents.
 
 ## References
 
@@ -458,3 +516,5 @@ The Muffle Test Token (MTT) lets anyone test token transfers without asking for 
 12. Chrome DevTools Protocol, *Page.setBypassCSP* and the *Network* domain. https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-setBypassCSP
 13. Nym, *Integration guidance* (on rotating the exit or IPR per request). https://zcash-sdk.nym.com/guidance
 14. BNB Chain, *bnbchain-mcp*, the MCP server published as `@bnb-chain/mcp`. https://github.com/bnb-chain/bnbchain-mcp
+15. Nym, *Limitations* (on requests that share an exit gateway). https://nym.com/docs/developers/limitations
+16. *ERC-8004: Trustless Agents*. https://eips.ethereum.org/EIPS/eip-8004

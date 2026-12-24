@@ -5,6 +5,7 @@ import report from '../../evidence/routing-report.json';
 import leak from '../../evidence/leak-test-browser.json';
 import netlog from '../../evidence/browser-netlog.json';
 import control from '../../evidence/leak-control-browser.json';
+import identity from '../../evidence/agent-identity.json';
 import agent from '../../evidence/agent-report.json';
 import leakNode from '../../evidence/leak-test-node.json';
 import netSource from '../core/net.ts?raw';
@@ -14,12 +15,22 @@ import type { FlowId } from '../core/flows';
 import { median, percentile } from '../core/report';
 import type { Token } from '../core/wallet';
 
-export { report, leak, netlog, control, agent, leakNode };
+export { report, leak, netlog, control, agent, identity, leakNode };
 
 export type MainnetProof = { hash: string; url: string; block: string; feeBnb: string; broadcastMs: number; exit: { ip: string; country?: string; node: { nodeId: number } | null } };
 // Written by `muffle mainnet-proof --yes`; until that has run there is no file and nothing is shown.
 const proofs = import.meta.glob<{ default: MainnetProof }>('../../evidence/mainnet-proof.json', { eager: true });
 export const mainnetProof: MainnetProof | null = Object.values(proofs)[0]?.default ?? null;
+
+export type BoxReport = {
+  at: string;
+  allowed: { nymApi: number; gatewayAddresses: number };
+  probes: { path: string; box: boolean; control: boolean }[];
+  runs: { command: string; exitCode: number; refusedPackets: number }[];
+  left: { name: string | null; packets: number }[];
+};
+// Written by scripts/box.py on a GitHub runner; until that report is committed nothing is shown.
+export const box: BoxReport | null = Object.values(import.meta.glob<{ default: BoxReport }>('../../evidence/box-report.json', { eager: true }))[0]?.default ?? null;
 
 export const runDate = new Date(report.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -63,6 +74,8 @@ export const onchain: ChainTx[] = [
   { label: 'tBNB transfer from the first prototype', chain: 'bsc', hash: '0xf3d1446e683b2501ec679666c3c19b99ddf2076af9c184354b155b7841df5e14' },
   ...report.txs.map((t) => ({ label: 'tBNB transfer from the routing report run', chain: (t.chain.startsWith('opBNB') ? 'opbnb' : 'bsc') as ChainKey, hash: t.hash as Hex })),
   ...(agent.tx ? [{ label: "tBNB transfer by BNB Chain's MCP server, inside muffle mcp", chain: 'bsc' as const, hash: agent.tx.hash as Hex }] : []),
+  { label: "ERC-8004 agent registered by BNB Chain's MCP server, inside muffle mcp", chain: 'bsc', hash: identity.tx as Hex },
+  { label: 'tBNB transfer from the web wallet, with an exit of its own', chain: 'bsc', hash: '0xeb3f8f03ffe3bb2e3066e6ee06ca79b15e6bef7d39a7fae46c7f059395f23236' },
   { label: 'tBNB transfer signed in MetaMask, sent through muffle rpc', chain: 'bsc', hash: '0xaf99d51b98a6ace2b1759f261dd03f809302156c7e03f7185c94ec6f25bab6aa' },
   { label: 'tBNB transfer signed by viem and broadcast through muffle rpc', chain: 'bsc', hash: '0x0b56a4928ec903eed2f45f86a14a7461b5afdee13f5ff0dfc238a63e7bcac4e0' },
   { label: 'Bridge deposit sent from the web wallet', chain: 'bsc', hash: '0x55106aae29450115bb3e7b849e9cf9241d271c08cbb16ff54db7820fe480d16f' },

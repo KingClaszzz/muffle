@@ -1,0 +1,74 @@
+// The exit a broadcast leaves from. Nym's limitations page: "Requests through one exit gateway stay linkable to each other
+// at the destination." So a broadcast never shares the exit that reads your balances: each one gets a tunnel of its own,
+// used for that transaction and then closed.
+
+import type { FlowId } from './flows';
+import { exitIp } from './services';
+import { openTunnel, type SideTunnel } from './tunnel';
+
+export type SendExit = SideTunnel & { ip: string };
+export type BroadcastRecord = { hash: string; flow: FlowId; readExit: string; sendExit: string; setupMs: number; at: number };
+
+export const broadcasts: BroadcastRecord[] = [];
+
+const TRIES = 3;
+const used = new Set<string>();
+let next: Promise<SendExit> | null = null;
+let read: Promise<string> | null = null;
+
+/** The exit of the main tunnel, the one every read uses. It does not change while the tunnel is up. */
+export function readExit(): Promise<string> {
+  read ??= exitIp().catch((err) => {
+    read = null;
+    throw err;
+  });
+  return read;
+}
+
+type Deps = { open: () => Promise<SideTunnel>; ip: (t: SideTunnel) => Promise<string>; readIp: () => Promise<string>; used: ReadonlySet<string> };
+
+/** Open tunnels until one comes out at an address that neither the reads nor an earlier broadcast used. */
+export async function findExit(d: Deps): Promise<SendExit> {
+  let last: unknown;
+  for (let i = 0; i < TRIES; i++) {
+    let t: SideTunnel | undefined;
+    try {
+      const opening = d.open().then((x) => (t = x));
+      const [readIp, ip] = await Promise.all([d.readIp(), opening.then(d.ip)]);
+      if (ip !== readIp && !d.used.has(ip)) return { ...t!, ip };
+      last = new Error(`exit ${ip} was already in use`);
+    } catch (err) {
+      last = err;
+    }
+    t?.close();
+  }
+  throw new Error(`No separate exit for this broadcast, so nothing was sent. Try again. (${last instanceof Error ? last.message : String(last)})`);
+}
+
+/** Open the next broadcast's tunnel ahead of time. Call it when a send is likely, so the send itself does not wait. */
+export function prepareSendExit(): Promise<SendExit> {
+  if (!next) {
+    const p = findExit({ open: openTunnel, ip: exitIp, readIp: readExit, used });
+    next = p;
+    p.catch(() => {
+      if (next === p) next = null;
+    });
+  }
+  return next;
+}
+
+/** JSON-RPC calls a wallet or agent makes just before it broadcasts. Seeing one is the moment to open the next exit. */
+export const beforeSend = (method: unknown) => method === 'eth_estimateGas' || method === 'eth_getTransactionCount';
+
+/** The prepared exit, or a new one. Each is handed out once. */
+export async function takeSendExit(): Promise<SendExit> {
+  let t = await prepareSendExit();
+  next = null;
+  if (!(await t.alive())) {
+    t.close();
+    t = await prepareSendExit();
+    next = null;
+  }
+  used.add(t.ip);
+  return t;
+}

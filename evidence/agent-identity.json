@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-24T08:51:11.623Z",
+  "agentId": "3419",
+  "registry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+  "chain": "BSC testnet (97)",
+  "agentURI": "https://muffle-mu.vercel.app/agent.json",
+  "owner": "0x0E77Cc008bB1e06093E2EC224D8ad4b4779F163F",
+  "tx": "0xa24b01a325f01ce279402624b24c3038c6881df090b6ad2bf808d546ccc66ded",
+  "url": "https://testnet.bscscan.com/tx/0xa24b01a325f01ce279402624b24c3038c6881df090b6ad2bf808d546ccc66ded"
+}

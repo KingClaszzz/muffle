@@ -97,7 +97,7 @@ export const FLOWS: Flow[] = [
     hosts: ['validator.nymtech.net'],
     carries: 'the list of Nym gateways, and that list again to check the exit address',
     about: 'https://validator.nymtech.net/api/swagger/index.html',
-    why: 'The client needs the gateway list before a tunnel exists. Present in every Nym routing report. Muffle reads the same list once more to confirm the exit is a Nym node.',
+    why: 'The client needs the gateway list before a tunnel exists. Present in every Nym routing report. The tunnel of each broadcast needs it too, and Muffle reads it once more to confirm that the exits are Nym nodes.',
   },
   {
     id: 'nym-gateway',

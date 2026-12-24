@@ -5,7 +5,7 @@ import { isAddress, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { depositToOpbnb } from '../core/bridge';
 import { CHAINS, type ChainKey } from '../core/chains';
-import { bnbUsd } from '../core/services';
+import { bnbUsd, gatewayHosts } from '../core/services';
 import { onTunnel, startTunnel, stopTunnel, tunnelState } from '../core/tunnel';
 import { balances, receipt, send, tokenInfo, type Token } from '../core/wallet';
 import { agentCheck, runMcp } from './agent';
@@ -27,7 +27,7 @@ const HELP = `muffle: a BNB Chain testnet wallet whose every request goes throug
   muffle mainnet-proof [--yes]                    one zero-value BSC mainnet transfer to yourself, key from MUFFLE_MAINNET_KEY
   muffle leak-test                                six direct paths tried with the socket lock on, then off
   muffle mcp                                      BNB Chain's MCP server on stdio, every request through the mixnet
-  muffle agent-check [--send]                     call that server's tools like an agent; write evidence/agent-report.md
+  muffle agent-check [--send] [--register]        call that server's tools like an agent; write evidence/agent-report.md
 
 The signing key is read from MUFFLE_TEST_KEY (environment or .env.local). Testnet only, except mainnet-proof.
 Add --verbose to see the Nym client's own log lines.`;
@@ -45,6 +45,7 @@ const { values, positionals } = parseArgs({
     send: { type: 'boolean', default: false },
     verbose: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
+    register: { type: 'boolean', default: false }, // mints a new ERC-8004 agent on BSC testnet each time
     out: { type: 'string', default: 'evidence' },
     help: { type: 'boolean', short: 'h', default: false },
   },
@@ -133,15 +134,16 @@ switch (cmd) {
     const watch = watchSockets({ enforce: true });
     await ready();
     watch.setPhase('app');
+    watch.allowGateways(await gatewayHosts());
     serveRpc(chain, port);
-    // One tunnel per process (a mix-fetch limit), so a dead exit means starting muffle rpc again.
+    // The main tunnel cannot be replaced inside a process (a mix-fetch limit), so a dead exit means starting muffle rpc again.
     onTunnel((s) => {
       if (s.state !== 'failed') return;
       console.error(`The mixnet tunnel failed: ${s.error}. Nothing more is forwarded. Start muffle rpc again for a new tunnel.`);
       process.exit(1);
     });
     console.log(`JSON-RPC for ${CHAINS[chain].name} (chain id ${CHAINS[chain].chain.id}) at http://127.0.0.1:${port}`);
-    console.log('Every call goes through the mixnet. Point MetaMask (custom network), Foundry (--rpc-url) or an agent at it.');
+    console.log('Every call goes through the mixnet, and every broadcast leaves from an exit of its own. Point MetaMask (custom network), Foundry (--rpc-url) or an agent at it.');
     break;
   }
   case 'serve': {
@@ -172,8 +174,8 @@ switch (cmd) {
     break;
   case 'agent-check': {
     const key = process.env.MUFFLE_TEST_KEY ? (account(), process.env.MUFFLE_TEST_KEY.trim() as Hex) : null; // account() checks the format
-    if (!key && values.send) fail('agent-check --send needs MUFFLE_TEST_KEY.');
-    process.exit(await agentCheck(key, values.send, values.out));
+    if (!key && (values.send || values.register)) fail('agent-check --send and --register need MUFFLE_TEST_KEY.');
+    process.exit(await agentCheck(key, values.send, values.register, values.out));
   }
   default:
     console.log(HELP);

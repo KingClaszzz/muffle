@@ -1,69 +1,83 @@
 {
-  "at": "2026-12-23T09:48:49.910Z",
+  "at": "2026-12-24T08:51:14.286Z",
   "runtime": "Node 22.24.0 (win32)",
   "server": "@bnb-chain/mcp 1.6.0",
   "tools": 49,
-  "tunnelMs": 10380,
+  "tunnelMs": 9586,
   "exit": {
-    "ip": "141.227.135.100",
-    "node": 180
+    "ip": "185.100.86.123",
+    "node": 2910
   },
   "calls": [
     {
       "tool": "get_latest_block",
       "network": "bsc-testnet",
       "ok": true,
-      "ms": 18701,
-      "result": "{\n  \"number\": \"150130461\",\n  \"hash\": \"0xc60de9de7c87f13abec6bb0855bb35ea1f3ae6b8ed30f7ffcff9c20e9af1a4d0\",\n  \"timestamp\": \"1798019275\",\n  \"gasUsed\": \"174118\",\n  \"gasLimit\": \"99413986\",\n  \"transactionCount\": 2,\n  \"transactionHashes\": [\n    \"0x657601ae0a65a05472cd8a4757e3583e6695da53f1576ade23ffebc527"
+      "ms": 18647,
+      "result": "{\n  \"number\": \"150314424\",\n  \"hash\": \"0xb9e752a45c58b41869948c6090bef3e24f54257568ffe192e97fd599c0dbc000\",\n  \"timestamp\": \"1798102198\",\n  \"gasUsed\": \"76714\",\n  \"gasLimit\": \"100000000\",\n  \"transactionCount\": 2,\n  \"transactionHashes\": [\n    \"0xa54fd7fedaf834e10a8d5e010aa17dd1bb6ccdcdeef712d8aec196abce"
     },
     {
       "tool": "get_native_balance",
       "network": "bsc-testnet",
       "ok": true,
-      "ms": 567,
-      "result": "{\n  \"raw\": \"540764700000000\",\n  \"formatted\": \"0.0005407647\",\n  \"network\": \"bsc-testnet\",\n  \"symbol\": \"tBNB\",\n  \"decimals\": 18\n}"
+      "ms": 694,
+      "result": "{\n  \"raw\": \"532364700000000\",\n  \"formatted\": \"0.0005323647\",\n  \"network\": \"bsc-testnet\",\n  \"symbol\": \"tBNB\",\n  \"decimals\": 18\n}"
     },
     {
       "tool": "get_native_balance",
       "network": "opbnb-testnet",
       "ok": true,
-      "ms": 11953,
-      "result": "{\n  \"raw\": \"153584399740507\",\n  \"formatted\": \"0.000153584399740507\",\n  \"network\": \"opbnb-testnet\",\n  \"symbol\": \"tBNB\",\n  \"decimals\": 18\n}"
+      "ms": 6122,
+      "result": "{\n  \"raw\": \"153518463740377\",\n  \"formatted\": \"0.000153518463740377\",\n  \"network\": \"opbnb-testnet\",\n  \"symbol\": \"tBNB\",\n  \"decimals\": 18\n}"
     },
     {
       "tool": "get_erc20_balance",
       "network": "bsc-testnet",
       "ok": true,
-      "ms": 2686,
+      "ms": 3026,
       "result": "{\n  \"raw\": \"995000000000000000000\",\n  \"formatted\": \"995\",\n  \"symbol\": \"MTT\",\n  \"decimals\": 18,\n  \"network\": \"bsc-testnet\",\n  \"tokenAddress\": \"0x1941E72B7242665C010bB72A68b8E61850FE5Bd4\",\n  \"ownerAddress\": \"0x0E77Cc008bB1e06093E2EC224D8ad4b4779F163F\"\n}"
     },
     {
       "tool": "get_latest_block",
       "network": "bsc",
       "ok": true,
-      "ms": 11048,
-      "result": "{\n  \"number\": \"141003438\",\n  \"hash\": \"0x57da60a9aa534db030181a97f0d6d2e09520e4365b4a68b8f5da30090265a667\",\n  \"timestamp\": \"1798019301\",\n  \"gasUsed\": \"18337486\",\n  \"gasLimit\": \"80000000\",\n  \"transactionCount\": 86,\n  \"transactionHashes\": [\n    \"0x977395413100d04ce1938153bb960e69f6d57c6756e5d2f3078f77c"
+      "ms": 5549,
+      "result": "{\n  \"number\": \"141187586\",\n  \"hash\": \"0xfa7a8d91664c1f3b6e1631a4a43c6aed24ddc820d615c05f1d0cfc249f751dd6\",\n  \"timestamp\": \"1798102214\",\n  \"gasUsed\": \"20856912\",\n  \"gasLimit\": \"80000000\",\n  \"transactionCount\": 86,\n  \"transactionHashes\": [\n    \"0x8e38e262642e1d48b472b83951cd9e8dcbdd39b33e99264293ddc82"
     },
     {
       "tool": "get_native_balance",
       "network": "ethereum",
       "ok": false,
-      "ms": 1091,
+      "ms": 1127,
       "result": "Error fetching native token balance: HTTP request failed.\n\nURL: https://eth.llamarpc.com\nRequest body: {\"method\":\"eth_getBalance\",\"params\":[\"0x0E77Cc008bB1e06093E2EC224D8ad4b4779F163F\",\"latest\"]}\n\nDet"
     },
     {
       "tool": "transfer_native_token",
       "network": "bsc-testnet",
       "ok": true,
-      "ms": 8,
-      "result": "{\n  \"preview\": {\n    \"toAddress\": \"0x0E77Cc008bB1e06093E2EC224D8ad4b4779F163F\",\n    \"amount\": \"0.00001\",\n    \"network\": \"bsc-testnet\"\n  },\n  \"confirmToken\": \"84d5f224a2927404fc33c1ac52463559d08d94a8f521a23e\",\n  \"expiresAt\": \"2026-12-23T09:53:23.311Z\",\n  \"message\": \"Call confirm_transfer with this co"
+      "ms": 2,
+      "result": "{\n  \"preview\": {\n    \"toAddress\": \"0x0E77Cc008bB1e06093E2EC224D8ad4b4779F163F\",\n    \"amount\": \"0.00001\",\n    \"network\": \"bsc-testnet\"\n  },\n  \"confirmToken\": \"3c40bfd7503f048859d8a6ea15c34c6b8f32dfadb5cff02d\",\n  \"expiresAt\": \"2026-12-24T08:55:15.353Z\",\n  \"message\": \"Call confirm_transfer with this co"
     },
     {
       "tool": "confirm_transfer",
       "network": "bsc-testnet",
       "ok": true,
-      "ms": 23044,
-      "result": "{\n  \"success\": true,\n  \"txHash\": \"0xe12880ba3c47f745760bef1abba8381c14ad32035437033aa0c608c4618c0f86\",\n  \"toAddress\": \"0x0E77Cc008bB1e06093E2EC224D8ad4b4779F163F\",\n  \"amount\": \"0.00001\",\n  \"network\": \"bsc-testnet\"\n}"
+      "ms": 21440,
+      "result": "{\n  \"success\": true,\n  \"txHash\": \"0x254014af6e81f51aee8f3ee073fb3abe28d7bad046e5a83086e88bfb46ba3f38\",\n  \"toAddress\": \"0x0E77Cc008bB1e06093E2EC224D8ad4b4779F163F\",\n  \"amount\": \"0.00001\",\n  \"network\": \"bsc-testnet\"\n}"
+    },
+    {
+      "tool": "register_erc8004_agent",
+      "network": "bsc-testnet",
+      "ok": true,
+      "ms": 31232,
+      "result": "{\n  \"agentId\": \"3419\",\n  \"txHash\": \"0xa24b01a325f01ce279402624b24c3038c6881df090b6ad2bf808d546ccc66ded\",\n  \"network\": \"bsc-testnet\"\n}"
+    },
+    {
+      "tool": "get_erc8004_agent",
+      "network": "bsc-testnet",
+      "ok": true,
+      "ms": 2595,
+      "result": "{\n  \"agentId\": \"3419\",\n  \"owner\": \"0x0E77Cc008bB1e06093E2EC224D8ad4b4779F163F\",\n  \"tokenURI\": \"https://muffle-mu.vercel.app/agent.json\",\n  \"network\": \"bsc-testnet\"\n}"
     }
   ],
   "requests": [
@@ -71,49 +85,56 @@
       "flow": "nym-topology",
       "route": "clearnet",
       "host": "validator.nymtech.net",
-      "ms": 1013,
+      "ms": 915,
       "status": 200
     },
     {
       "flow": "nym-topology",
       "route": "clearnet",
       "host": "validator.nymtech.net",
-      "ms": 203,
+      "ms": 183,
       "status": 200
     },
     {
       "flow": "nym-topology",
       "route": "clearnet",
       "host": "validator.nymtech.net",
-      "ms": 196,
+      "ms": 178,
       "status": 200
     },
     {
       "flow": "nym-topology",
       "route": "clearnet",
       "host": "validator.nymtech.net",
-      "ms": 573,
+      "ms": 580,
       "status": 200
     },
     {
       "flow": "nym-topology",
       "route": "clearnet",
       "host": "validator.nymtech.net",
-      "ms": 938,
+      "ms": 902,
       "status": 200
     },
     {
       "flow": "nym-topology",
       "route": "clearnet",
       "host": "validator.nymtech.net",
-      "ms": 1249,
+      "ms": 1289,
       "status": 200
     },
     {
       "flow": "nym-topology",
       "route": "clearnet",
       "host": "validator.nymtech.net",
-      "ms": 233,
+      "ms": 184,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 928,
       "status": 200
     },
     {
@@ -123,7 +144,7 @@
       "rpc": [
         "eth_getBlockByNumber"
       ],
-      "ms": 9813,
+      "ms": 10330,
       "status": 200
     },
     {
@@ -133,21 +154,14 @@
       "rpc": [
         "eth_getBalance"
       ],
-      "ms": 558,
+      "ms": 672,
       "status": 200
     },
     {
       "flow": "echo",
       "route": "mixnet",
       "host": "api.ipify.org",
-      "ms": 16080,
-      "status": 200
-    },
-    {
-      "flow": "nym-topology",
-      "route": "clearnet",
-      "host": "validator.nymtech.net",
-      "ms": 1282,
+      "ms": 11835,
       "status": 200
     },
     {
@@ -157,7 +171,7 @@
       "rpc": [
         "eth_getBalance"
       ],
-      "ms": 11944,
+      "ms": 6118,
       "status": 200
     },
     {
@@ -167,7 +181,7 @@
       "rpc": [
         "eth_call"
       ],
-      "ms": 926,
+      "ms": 626,
       "status": 200
     },
     {
@@ -177,7 +191,7 @@
       "rpc": [
         "eth_call"
       ],
-      "ms": 2249,
+      "ms": 1997,
       "status": 200
     },
     {
@@ -187,7 +201,7 @@
       "rpc": [
         "eth_call"
       ],
-      "ms": 2659,
+      "ms": 3005,
       "status": 200
     },
     {
@@ -197,7 +211,7 @@
       "rpc": [
         "eth_getBlockByNumber"
       ],
-      "ms": 11045,
+      "ms": 5530,
       "status": 200
     },
     {
@@ -207,7 +221,7 @@
       "rpc": [
         "eth_getBalance"
       ],
-      "ms": 676,
+      "ms": 815,
       "status": 200
     },
     {
@@ -217,7 +231,21 @@
       "rpc": [
         "eth_getTransactionCount"
       ],
-      "ms": 684,
+      "ms": 723,
+      "status": 200
+    },
+    {
+      "flow": "echo",
+      "route": "mixnet",
+      "host": "api.ipify.org",
+      "ms": 862,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 879,
       "status": 200
     },
     {
@@ -227,7 +255,21 @@
       "rpc": [
         "eth_getBlockByNumber"
       ],
-      "ms": 886,
+      "ms": 682,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 192,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 173,
       "status": 200
     },
     {
@@ -237,7 +279,21 @@
       "rpc": [
         "eth_maxPriorityFeePerGas"
       ],
-      "ms": 925,
+      "ms": 834,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 541,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 372,
       "status": 200
     },
     {
@@ -247,7 +303,28 @@
       "rpc": [
         "eth_estimateGas"
       ],
-      "ms": 926,
+      "ms": 587,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 955,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 182,
+      "status": 200
+    },
+    {
+      "flow": "echo",
+      "route": "mixnet",
+      "host": "api.ipify.org",
+      "ms": 5472,
       "status": 200
     },
     {
@@ -257,7 +334,7 @@
       "rpc": [
         "eth_sendRawTransaction"
       ],
-      "ms": 15480,
+      "ms": 5765,
       "status": 200
     },
     {
@@ -267,7 +344,7 @@
       "rpc": [
         "eth_sendRawTransaction"
       ],
-      "ms": 18871,
+      "ms": 9039,
       "status": 200
     },
     {
@@ -277,7 +354,173 @@
       "rpc": [
         "eth_getTransactionByHash"
       ],
-      "ms": 432,
+      "ms": 570,
+      "status": 200
+    },
+    {
+      "flow": "bsc-read",
+      "route": "mixnet",
+      "host": "bsc-testnet-rpc.publicnode.com",
+      "rpc": [
+        "eth_getTransactionCount"
+      ],
+      "ms": 727,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 896,
+      "status": 200
+    },
+    {
+      "flow": "bsc-read",
+      "route": "mixnet",
+      "host": "bsc-testnet-rpc.publicnode.com",
+      "rpc": [
+        "eth_getBlockByNumber"
+      ],
+      "ms": 710,
+      "status": 200
+    },
+    {
+      "flow": "bsc-read",
+      "route": "mixnet",
+      "host": "bsc-testnet-rpc.publicnode.com",
+      "rpc": [
+        "eth_maxPriorityFeePerGas"
+      ],
+      "ms": 543,
+      "status": 200
+    },
+    {
+      "flow": "bsc-read",
+      "route": "mixnet",
+      "host": "bsc-testnet-rpc.publicnode.com",
+      "rpc": [
+        "eth_estimateGas"
+      ],
+      "ms": 886,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 184,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 179,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 537,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 879,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 4906,
+      "status": 200
+    },
+    {
+      "flow": "nym-topology",
+      "route": "clearnet",
+      "host": "validator.nymtech.net",
+      "ms": 187,
+      "status": 200
+    },
+    {
+      "flow": "echo",
+      "route": "mixnet",
+      "host": "api.ipify.org",
+      "ms": 5521,
+      "status": 200
+    },
+    {
+      "flow": "bsc-send",
+      "route": "mixnet",
+      "host": "bsc-testnet-dataseed.bnbchain.org",
+      "rpc": [
+        "eth_sendRawTransaction"
+      ],
+      "ms": 8154,
+      "status": 200
+    },
+    {
+      "flow": "bsc-send",
+      "route": "mixnet",
+      "host": "bsc-testnet.bnbchain.org",
+      "rpc": [
+        "eth_sendRawTransaction"
+      ],
+      "ms": 10280,
+      "status": 200
+    },
+    {
+      "flow": "bsc-read",
+      "route": "mixnet",
+      "host": "bsc-testnet-rpc.publicnode.com",
+      "rpc": [
+        "eth_blockNumber"
+      ],
+      "ms": 736,
+      "status": 200
+    },
+    {
+      "flow": "bsc-read",
+      "route": "mixnet",
+      "host": "bsc-testnet-rpc.publicnode.com",
+      "rpc": [
+        "eth_getTransactionByHash"
+      ],
+      "ms": 702,
+      "status": 200
+    },
+    {
+      "flow": "bsc-read",
+      "route": "mixnet",
+      "host": "bsc-testnet-rpc.publicnode.com",
+      "rpc": [
+        "eth_getTransactionReceipt"
+      ],
+      "ms": 779,
+      "status": 200
+    },
+    {
+      "flow": "bsc-read",
+      "route": "mixnet",
+      "host": "bsc-testnet-rpc.publicnode.com",
+      "rpc": [
+        "eth_call"
+      ],
+      "ms": 814,
+      "status": 200
+    },
+    {
+      "flow": "bsc-read",
+      "route": "mixnet",
+      "host": "bsc-testnet-rpc.publicnode.com",
+      "rpc": [
+        "eth_call"
+      ],
+      "ms": 2584,
       "status": 200
     }
   ],
@@ -300,9 +543,41 @@
     }
   ],
   "tx": {
-    "hash": "0xe12880ba3c47f745760bef1abba8381c14ad32035437033aa0c608c4618c0f86",
-    "block": "150130566"
+    "hash": "0x254014af6e81f51aee8f3ee073fb3abe28d7bad046e5a83086e88bfb46ba3f38",
+    "block": "150314503"
   },
+  "identity": {
+    "at": "2026-12-24T08:51:11.623Z",
+    "agentId": "3419",
+    "registry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+    "chain": "BSC testnet (97)",
+    "agentURI": "https://muffle-mu.vercel.app/agent.json",
+    "owner": "0x0E77Cc008bB1e06093E2EC224D8ad4b4779F163F",
+    "tx": "0xa24b01a325f01ce279402624b24c3038c6881df090b6ad2bf808d546ccc66ded",
+    "url": "https://testnet.bscscan.com/tx/0xa24b01a325f01ce279402624b24c3038c6881df090b6ad2bf808d546ccc66ded"
+  },
+  "broadcasts": [
+    {
+      "hash": "0x254014af6e81f51aee8f3ee073fb3abe28d7bad046e5a83086e88bfb46ba3f38",
+      "flow": "bsc-send",
+      "readExit": "185.100.86.123",
+      "sendExit": "46.62.247.165",
+      "setupMs": 6049,
+      "at": 1798102236789,
+      "readNode": 2910,
+      "sendNode": 2832
+    },
+    {
+      "hash": "0xa24b01a325f01ce279402624b24c3038c6881df090b6ad2bf808d546ccc66ded",
+      "flow": "bsc-send",
+      "readExit": "185.100.86.123",
+      "sendExit": "46.29.238.235",
+      "setupMs": 13198,
+      "at": 1798102269399,
+      "readNode": 2910,
+      "sendNode": 1910
+    }
+  ],
   "strayStdoutLines": 0,
   "bypass": {
     "result": "PASS",
@@ -314,13 +589,25 @@
       },
       {
         "phase": "setup",
-        "host": "nym-node-cli.devrel.nymte.ch:9001",
+        "host": "nym-exit.ua05.bhsysmx.st:9001",
         "connections": 2
       },
       {
         "phase": "app",
         "host": "validator.nymtech.net:443",
-        "connections": 1
+        "connections": 5
+      },
+      {
+        "phase": "app",
+        "host": "nym-exit.hk.avril14th.org:9001",
+        "connections": 2,
+        "gateway": true
+      },
+      {
+        "phase": "app",
+        "host": "ma1.oceanus-nym-vpn-exit.ch:9001",
+        "connections": 2,
+        "gateway": true
       }
     ],
     "bypasses": [],

@@ -12,7 +12,9 @@ import {
   type TransactionReceipt,
 } from 'viem';
 import { CHAINS, reader, type ChainKey } from './chains';
+import type { FlowId } from './flows';
 import { routed } from './net';
+import { broadcasts, prepareSendExit, readExit, takeSendExit } from './sendexit';
 
 export type Token = { chain: ChainKey; address: Address; symbol: string; decimals: number };
 
@@ -65,7 +67,8 @@ export type Call = { to: Address; data?: Hex; value?: bigint };
 
 /**
  * Prepare with the read RPC, sign on this device, then send the raw transaction to every broadcast RPC at once.
- * The read provider never sees the signed transaction leave, and one broadcast provider being down does not matter.
+ * The read provider never sees the signed transaction leave, one broadcast provider being down does not matter, and the
+ * broadcast leaves from a Nym exit of its own (sendexit.ts), so the two sides cannot be matched by address either.
  */
 export async function write(chain: ChainKey, account: LocalAccount, call: Call, onStep?: (s: Step) => void): Promise<Hex> {
   onStep?.('prepare');
@@ -93,13 +96,15 @@ export function mintTest(token: Token, account: LocalAccount, amount: string, on
   return write(token.chain, account, { to: token.address, data }, onStep);
 }
 
-export async function broadcast(chain: ChainKey, raw: Hex): Promise<Hex> {
-  const info = CHAINS[chain];
+export const broadcast = (chain: ChainKey, raw: Hex): Promise<Hex> => broadcastTo(CHAINS[chain].sendFlow, CHAINS[chain].sendUrls, raw);
+
+export async function broadcastTo(flow: FlowId, urls: string[], raw: Hex): Promise<Hex> {
+  const exit = await takeSendExit();
   const hash = keccak256(raw);
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_sendRawTransaction', params: [raw] });
   const results = await Promise.allSettled(
-    info.sendUrls.map(async (url) => {
-      const res = await routed(info.sendFlow, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    urls.map(async (url) => {
+      const res = await routed(flow, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, exit);
       const j = (await res.json()) as { result?: string; error?: { message?: string } };
       if (j.error) {
         // A second provider that already has the transaction from the first is not a failure.
@@ -109,20 +114,24 @@ export async function broadcast(chain: ChainKey, raw: Hex): Promise<Hex> {
       return j.result as Hex;
     }),
   );
-  const ok = results.find((r) => r.status === 'fulfilled');
-  if (ok) return hash;
+  exit.close();
+  if (results.some((r) => r.status === 'fulfilled')) {
+    broadcasts.push({ hash, flow, readExit: await readExit(), sendExit: exit.ip, setupMs: exit.setupMs, at: Date.now() });
+    return hash;
+  }
   const first = results[0] as PromiseRejectedResult;
   throw first.reason instanceof Error ? first.reason : new Error(String(first.reason));
 }
 
 /**
- * Open the connections to the broadcast RPCs before the user presses send. The first request to a new host through
- * the mixnet pays a TLS handshake over several mix hops (about 8 s in our runs); this moves that cost off the send.
+ * Open the broadcast's own tunnel, and its connections to the broadcast RPCs, before the user presses send. A new tunnel
+ * takes 10 to 30 s and the first request to a new host about 8 s more; this moves that cost off the send.
  */
 export async function warmSend(chain: ChainKey): Promise<void> {
   const info = CHAINS[chain];
+  const exit = await prepareSendExit();
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] });
-  await Promise.allSettled(info.sendUrls.map((url) => routed(info.sendFlow, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body })));
+  await Promise.allSettled(info.sendUrls.map((url) => routed(info.sendFlow, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, exit)));
 }
 
 export function receipt(chain: ChainKey, hash: Hex): Promise<TransactionReceipt> {

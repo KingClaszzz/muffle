@@ -29,6 +29,8 @@ export function serveApp(dir: string, port: number) {
       'content-security-policy': CSP,
       'referrer-policy': 'no-referrer',
       'x-content-type-options': 'nosniff',
+      // Same as vercel.json: a broadcast's own tunnel loads the Nym client again, and that must not reach the page host.
+      ...(file.startsWith(join(root, 'assets')) && { 'cache-control': 'public, max-age=31536000, immutable' }),
     });
     createReadStream(file).pipe(res);
   });

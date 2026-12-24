@@ -1144,6 +1144,9 @@ select.input {
     font: 400 var(--t-small) / 1.3 var(--body);
     color: var(--muted);
   }
+  .exits {
+    grid-template-columns: 1fr;
+  }
   .board td[data-label]:empty {
     display: none;
   }
@@ -1354,6 +1357,17 @@ select.input {
   gap: calc(var(--m) * 2);
 }
 
+.exits {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--m) calc(var(--m) * 2);
+  margin: 0;
+}
+
+.exits dd {
+  margin: 0;
+}
+
 .steps {
   display: grid;
   gap: calc(var(--m) * 1.5);
@@ -1544,4 +1558,8 @@ select.input {
   .proof-face {
     transition: none;
   }
+}
+
+#exits td .mono {
+  white-space: nowrap;
 }

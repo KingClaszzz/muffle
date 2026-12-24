@@ -1,6 +1,7 @@
-// Owns the single Nym tunnel. net.ts only sends while this module says the tunnel is ready.
+// Owns the main Nym tunnel, which carries every read, and opens the short-lived ones that carry a broadcast. net.ts only
+// sends while this module says the main tunnel is ready.
 
-import { setMixFetch } from './net';
+import { setMixFetch, type Via } from './net';
 
 export type TunnelState =
   | { state: 'off' }
@@ -10,7 +11,7 @@ export type TunnelState =
 
 let current: TunnelState = { state: 'off' };
 const listeners = new Set<(s: TunnelState) => void>();
-let mod: typeof import('@nymproject/mix-fetch') | null = null;
+let mod: typeof import('./nym') | null = null;
 
 function set(s: TunnelState) {
   current = s;
@@ -30,8 +31,8 @@ function randomId() {
 }
 
 // Some exits (IP packet routers) do not answer the handshake; the client rotates to the next one. The library's default
-// gave up after five in our browser test on 16 Dec 2026, so allow more. A second setup in the same page or process is
-// not possible: mix-fetch allows one setupMixTunnel per WASM instance, so a new tunnel means a reload or a new process.
+// gave up after five in our browser test on 16 Dec 2026, so allow more. mix-fetch allows one setupMixTunnel per WASM
+// instance, so replacing the main tunnel means a reload or a new process; openTunnel() below loads another instance.
 const SETUP = { iprMaxAttempts: 10, iprAttemptTimeoutMs: 15_000 };
 
 /**
@@ -43,10 +44,10 @@ export async function startTunnel(): Promise<void> {
   const since = Date.now();
   set({ state: 'starting', since });
   try {
-    mod ??= await import('@nymproject/mix-fetch');
+    mod ??= await import('./nym');
     const session = randomId();
     await mod.setupMixTunnel({ clientId: session, ...SETUP });
-    setMixFetch(mod.mixFetch as unknown as (url: string, init?: RequestInit) => Promise<Response>);
+    setMixFetch(mod.mixFetch);
     set({ state: 'ready', setupMs: Date.now() - since, since: Date.now(), session });
     watch(session);
   } catch (err) {
@@ -54,6 +55,23 @@ export async function startTunnel(): Promise<void> {
     set({ state: 'failed', error: err instanceof Error ? err.message : String(err) });
     throw err;
   }
+}
+
+export type SideTunnel = Via & { setupMs: number; alive: () => Promise<boolean>; close: () => void };
+
+/** A second tunnel next to the main one, with its own identity and so its own exit. */
+export async function openTunnel(): Promise<SideTunnel> {
+  mod ??= await import('./nym');
+  const t0 = Date.now();
+  const client = await mod.newClient();
+  await client.setupMixTunnel({ clientId: randomId(), ...SETUP });
+  return {
+    fetch: client.mixFetch,
+    tunnel: 'broadcast',
+    setupMs: Date.now() - t0,
+    alive: async () => (await client.getTunnelState().catch(() => null))?.state === 'ready',
+    close: () => void client.disconnectMixTunnel().catch(() => {}),
+  };
 }
 
 export async function stopTunnel(): Promise<void> {

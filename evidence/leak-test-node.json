@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-23T09:36:00.608Z",
+  "at": "2026-12-24T08:55:16.462Z",
   "runtime": "Node 22.24.0 (win32)",
   "bypassCheckSupported": true,
   "target": "bsc-testnet-rpc.publicnode.com:443",
-  "tunnelMs": 8745,
+  "tunnelMs": 6568,
   "how": "After the tunnel is up, each path tries the BSC testnet RPC directly (the UDP path asks a public DNS resolver for its name). A path reached the host if it got an answer, or if Node reported a new connection to the host on net.client.socket.",
   "withLock": [
     {

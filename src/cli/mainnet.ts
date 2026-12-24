@@ -3,11 +3,13 @@
 // The key comes from MUFFLE_MAINNET_KEY and is used for nothing else; the wallet itself stays on testnet.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { createPublicClient, formatEther, http, keccak256, type Hex, type LocalAccount } from 'viem';
+import { createPublicClient, formatEther, http, type LocalAccount } from 'viem';
 import { bsc } from 'viem/chains';
 import { routed } from '../core/net';
-import { exitCountry, exitIp, exitNode } from '../core/services';
+import { broadcasts } from '../core/sendexit';
+import { exitCountry, exitIp, exitNode, gatewayHosts } from '../core/services';
 import { startTunnel, stopTunnel, tunnelState } from '../core/tunnel';
+import { broadcastTo } from '../core/wallet';
 import { bypassCheckSupported, watchSockets } from './bypass';
 
 // Reads and the broadcast go to different providers, as on testnet.
@@ -21,6 +23,7 @@ export async function mainnetProof(account: LocalAccount, go: boolean, out: stri
   const st = tunnelState();
   console.log(`Tunnel ready in ${st.state === 'ready' ? (st.setupMs / 1000).toFixed(1) : '?'} s`);
   watch.setPhase('app');
+  watch.allowGateways(await gatewayHosts());
 
   const client = createPublicClient({
     chain: bsc,
@@ -47,17 +50,11 @@ export async function mainnetProof(account: LocalAccount, go: boolean, out: stri
 
   const prepared = await client.prepareTransactionRequest({ account, chain: bsc, to: account.address, value: 0n });
   const raw = await account.signTransaction(prepared as Parameters<LocalAccount['signTransaction']>[0]);
-  const hash = keccak256(raw);
   const t0 = performance.now();
-  const res = await routed('bsc-mainnet-send', SEND, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_sendRawTransaction', params: [raw] }),
-  });
-  const j = (await res.json()) as { result?: Hex; error?: { message?: string } };
-  if (j.error) throw new Error(`broadcast refused: ${j.error.message}`);
+  const hash = await broadcastTo('bsc-mainnet-send', [SEND], raw);
+  const sendExit = broadcasts[0].sendExit;
   const broadcastMs = Math.round(performance.now() - t0);
-  console.log(`Broadcast through the mixnet in ${(broadcastMs / 1000).toFixed(1)} s: ${hash}`);
+  console.log(`Broadcast through the mixnet in ${(broadcastMs / 1000).toFixed(1)} s, from its own exit ${sendExit}: ${hash}`);
   const r = await client.waitForTransactionReceipt({ hash, timeout: 180_000, pollingInterval: 3_000 });
   const fee = r.gasUsed * r.effectiveGasPrice;
   console.log(`${r.status} in block ${r.blockNumber}, fee ${formatEther(fee)} BNB  https://bscscan.com/tx/${hash}`);
@@ -84,6 +81,7 @@ export async function mainnetProof(account: LocalAccount, go: boolean, out: stri
         readHost: new URL(READ).host,
         sendHost: new URL(SEND).host,
         exit: { ip, country, node },
+        sendExit: { ip: sendExit, node: await exitNode(sendExit).catch(() => null) },
         bypass: { result, rows, bypasses, blocked },
       },
       null,

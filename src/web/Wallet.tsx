@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { isAddress, type Address, type Hex, type LocalAccount } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { depositToOpbnb, OPBNB_TESTNET_BRIDGE } from '../core/bridge';
@@ -7,6 +7,7 @@ import { seal, unseal, type Sealed } from '../core/keystore';
 import { events, onEvent, onStart, type NetEvent } from '../core/net';
 import { ROUTED_HOSTS } from '../core/flows';
 import { bnbUsd, exitCountry, exitIp, exitNode, type ExitNode } from '../core/services';
+import { broadcasts, prepareSendExit } from '../core/sendexit';
 import { onTunnel, startTunnel, stopTunnel, tunnelState, type TunnelState } from '../core/tunnel';
 import { balances, mintTest, receipt, send, tokenTransfers, warmSend, type Balance, type Step, type Transfer } from '../core/wallet';
 import { MTT, nymNode, seconds, short } from './data';
@@ -113,7 +114,9 @@ export default function Wallet() {
     };
   }, [session]);
 
-  useEffect(() => lane?.setExit(exit ? `exit ${exit.ip}` : ''), [lane, exit]);
+  const mainExit = useRef('');
+  mainExit.current = exit ? `exit ${exit.ip}` : '';
+  useEffect(() => lane?.setExit(mainExit.current), [lane, exit]);
 
   return (
     <div className="app">
@@ -127,7 +130,7 @@ export default function Wallet() {
         <button
           className="btn btn-small btn-quiet"
           disabled={tunnel.state === 'starting'}
-          // mix-fetch allows one tunnel per page, so a new identity and exit means a fresh page. The key stays sealed.
+          // A fresh page drops everything tied to the old identity. The key stays sealed.
           onClick={() => stopTunnel().finally(() => location.reload())}
           title="Reload with a new Nym identity and exit. You unlock again afterwards."
         >
@@ -177,6 +180,7 @@ export default function Wallet() {
                 const a = onStart((s) => {
                   l.start(s.id, s.flow);
                   l.setDestination(s.host);
+                  l.setExit(s.tunnel ? 'a separate exit' : mainExit.current);
                 });
                 const b = onEvent((e) => l.end(e.id, e.status !== 'error' && e.status < 400));
                 return () => {
@@ -439,6 +443,7 @@ type TxRun = {
   failedAt?: Phase;
   times: Partial<Record<Phase | 'done', number>>;
   hash?: Hex;
+  exits?: { read: string; send: string };
   block?: bigint;
   error?: string;
 };
@@ -446,7 +451,7 @@ type TxRun = {
 const STEPS: Array<{ id: Phase; label: string; detail: string }> = [
   { id: 'prepare', label: 'Prepare', detail: 'Nonce and gas from the read RPC, through the mixnet' },
   { id: 'sign', label: 'Sign', detail: 'On this device. The key never leaves it.' },
-  { id: 'broadcast', label: 'Broadcast', detail: 'To every broadcast RPC at once, through the mixnet' },
+  { id: 'broadcast', label: 'Broadcast', detail: 'To every broadcast RPC at once, from a Nym exit opened for this transaction only' },
   { id: 'confirm', label: 'Confirm', detail: 'Waiting for the receipt' },
 ];
 
@@ -462,7 +467,8 @@ function useTx(record: (h: HistoryItem) => void, settled: () => void) {
     setRun({ chain, what, phase: 'prepare', times: { prepare: performance.now() } });
     try {
       const hash = await fn(mark);
-      setRun((r) => r && { ...r, hash });
+      const b = broadcasts.find((x) => x.hash === hash);
+      setRun((r) => r && { ...r, hash, exits: b && { read: b.readExit, send: b.sendExit } });
       mark('confirm');
       record({ chain, hash, what, at: Date.now(), status: 'pending' });
       const rc = await receipt(chain, hash);
@@ -511,6 +517,18 @@ function Steps({ run, onClear }: { run: TxRun; onClear: () => void }) {
           );
         })}
       </ol>
+      {run.exits && (
+        <dl className="exits small">
+          <div>
+            <dt className="muted">Your reads left from</dt>
+            <dd className="mono">{run.exits.read}</dd>
+          </div>
+          <div>
+            <dt className="muted">This transaction left from</dt>
+            <dd className="mono">{run.exits.send}</dd>
+          </div>
+        </dl>
+      )}
       {run.phase === 'done' && (
         <div className="result">
           <span>
@@ -689,7 +707,7 @@ function Account({ account, ready, failed }: { account: LocalAccount; ready: boo
           ))}
         </div>
         <div role="tabpanel" id={`pane-${tab}`} aria-labelledby={`tab-${tab}`}>
-          {tab === 'send' && <SendForm account={account} bal={bal} can={can} ready={ready} warm={warm} start={tx.start} />}
+          {tab === 'send' && <SendForm account={account} bal={bal} can={can} ready={ready} warm={warm && !tx.busy} start={tx.start} />}
           {tab === 'receive' && <Receive account={account} bal={bal} can={can} start={tx.start} />}
           {tab === 'bridge' && <BridgeForm account={account} bal={bal} can={can} start={tx.start} />}
           {tab === 'history' && <History account={account} items={history} />}
@@ -729,10 +747,20 @@ function SendForm({
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
 
-  // Open the broadcast connections now, so the cold TLS handshake through the mixnet is not paid on the send.
+  const [exit, setExit] = useState<string | null>(null);
+  const gas = !!bal?.[chain].some((b) => b.symbol === 'tBNB' && b.raw > 0n);
+
+  // Open the next transaction's own exit now, and its connections to the broadcast RPCs, so the send does not wait for them.
   useEffect(() => {
-    if (ready && warm) warmSend(chain).catch(() => {});
-  }, [chain, ready, warm]);
+    if (!ready || !warm || !gas) return;
+    let live = true;
+    setExit(null);
+    prepareSendExit().then((t) => live && setExit(t.ip), () => {});
+    warmSend(chain).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [chain, ready, warm, gas]);
 
   const have = bal?.[chain].find((b) => b.symbol === asset);
   const toErr = to && !isAddress(to) ? 'That is not a valid address.' : null;
@@ -782,7 +810,19 @@ function SendForm({
         <button className="btn btn-primary" disabled={!ok}>
           Send
         </button>
-        {!ready && <span className="small muted">Waiting for the mixnet.</span>}
+        {!ready ? (
+          <span className="small muted">Waiting for the mixnet.</span>
+        ) : warm && gas ? (
+          <span className="small muted">
+            {exit ? (
+              <>
+                Will leave from its own exit, <span className="mono">{exit}</span>
+              </>
+            ) : (
+              'Opening a separate exit for this send'
+            )}
+          </span>
+        ) : null}
       </div>
     </form>
   );

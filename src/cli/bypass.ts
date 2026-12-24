@@ -22,7 +22,7 @@ export const BYPASS_LIMITS = [
   'Sees new TCP connections only. A reused keep-alive socket opened earlier is not seen again.',
   'Sees every UDP socket this process creates (`udp.socket`), but not the operating system resolver, which runs outside the process. Muffle resolves names inside the mixnet.',
   'Covers this process only, not worker threads or child processes. Muffle starts none.',
-  'The lock blocks a connect to a host the tunnel did not use and any UDP send, once the tunnel is up. It cannot stop a native addon that opens its own sockets.',
+  'The lock blocks any UDP send, and a connect to any host that is neither one the tunnel used nor a Nym entry gateway in nym-api\'s list, once the tunnel is up. It works inside the process, so it cannot stop a native addon that opens its own sockets.',
 ];
 
 const LOOPBACK = /^(localhost|127\.|::1|\[::1\]):/;
@@ -41,6 +41,7 @@ export function watchSockets(o: { enforce?: boolean } = {}) {
   let phase: Phase = 'setup';
   const seen: { phase: Phase; host: string }[] = [];
   const blocked: string[] = [];
+  const gateways = new Set<string>(); // Nym entry gateways a broadcast's own tunnel may connect to in the app phase
   let locked = !!o.enforce;
 
   const onSocket = (msg: unknown) => {
@@ -69,7 +70,7 @@ export function watchSockets(o: { enforce?: boolean } = {}) {
   if (o.enforce) {
     net.Socket.prototype.connect = function (this: Socket, ...args: unknown[]) {
       const dest = connectTarget(args);
-      if (locked && phase === 'app' && dest && !LOOPBACK.test(dest) && !seen.some((s) => s.phase === 'setup' && s.host === dest)) {
+      if (locked && phase === 'app' && dest && !LOOPBACK.test(dest) && !gateways.has(dest.toLowerCase()) && !seen.some((s) => s.phase === 'setup' && s.host === dest)) {
         blocked.push(dest);
         process.nextTick(() => this.destroy(new BlockedConnection(`Muffle blocked a direct connection to ${dest}`)));
         return this;
@@ -89,6 +90,10 @@ export function watchSockets(o: { enforce?: boolean } = {}) {
     setPhase(p: Phase) {
       phase = p;
     },
+    /** Let later tunnels connect to these gateways: nym-api's own list, as host:port. Everything else stays blocked. */
+    allowGateways(hosts: string[]) {
+      for (const h of hosts) gateways.add(h);
+    },
     /** Turn the lock off and on, for the control run only. */
     setLock(on: boolean) {
       locked = on && !!o.enforce;
@@ -103,12 +108,12 @@ export function watchSockets(o: { enforce?: boolean } = {}) {
       const rows = new Map<string, BypassRow>();
       for (const s of seen) {
         const k = s.phase + ' ' + s.host;
-        const r = rows.get(k) ?? { phase: s.phase, host: s.host, connections: 0 };
+        const r = rows.get(k) ?? { phase: s.phase, host: s.host, connections: 0, ...(s.phase === 'app' && gateways.has(s.host.toLowerCase()) && { gateway: true }) };
         r.connections++;
         rows.set(k, r);
       }
       const tunnelHosts = new Set(seen.filter((s) => s.phase === 'setup').map((s) => s.host));
-      const bypasses = [...new Set(seen.filter((s) => s.phase === 'app' && !tunnelHosts.has(s.host)).map((s) => s.host))];
+      const bypasses = [...new Set(seen.filter((s) => s.phase === 'app' && !tunnelHosts.has(s.host) && !gateways.has(s.host.toLowerCase())).map((s) => s.host))];
       return { rows: [...rows.values()], bypasses, blocked };
     },
   };

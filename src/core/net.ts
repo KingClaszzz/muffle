@@ -16,8 +16,12 @@ export type NetEvent = {
   ms: number;
   status: number | 'error';
   error?: string;
+  tunnel?: 'broadcast'; // the short-lived tunnel of one broadcast; absent for the main tunnel
   at: number;
 };
+
+/** A tunnel other than the main one. */
+export type Via = { fetch: MixFetch; tunnel: 'broadcast' };
 
 export class TunnelDown extends Error {
   constructor() {
@@ -48,7 +52,7 @@ export function onEvent(fn: (e: NetEvent) => void): () => void {
   return () => listeners.delete(fn);
 }
 
-export type NetStart = { id: number; flow: FlowId; route: Route; host: string };
+export type NetStart = { id: number; flow: FlowId; route: Route; host: string; tunnel?: 'broadcast' };
 const startListeners = new Set<(s: NetStart) => void>();
 
 /** Fires when a request actually leaves (after the in-flight limit), so the UI can draw it before the reply. */
@@ -116,26 +120,26 @@ function record(id: number, e: Omit<NetEvent, 'id' | 'at'>) {
   listeners.forEach((l) => l(ev));
 }
 
-async function send(id: FlowId, route: Route, url: string, init: RequestInit | undefined, f: MixFetch | typeof fetch) {
+async function send(id: FlowId, route: Route, url: string, init: RequestInit | undefined, f: MixFetch | typeof fetch, tunnel?: 'broadcast') {
   const host = checkHost(id, url);
   const body = init?.body;
   const bytesOut = typeof body === 'string' ? new TextEncoder().encode(body).length : 0;
   await slot();
   const reqId = nextId++;
-  startListeners.forEach((l) => l({ id: reqId, flow: id, route, host }));
+  startListeners.forEach((l) => l({ id: reqId, flow: id, route, host, tunnel }));
   const start = performance.now();
   try {
     const res = await f(url, init);
     // Read the body here so the timing covers the whole response, then hand back an equivalent Response.
     const buf = await res.arrayBuffer();
-    record(reqId, { flow: id, route, host, rpc: rpcMethods(body), bytesOut, bytesIn: buf.byteLength, ms: Math.round(performance.now() - start), status: res.status });
+    record(reqId, { flow: id, route, host, rpc: rpcMethods(body), bytesOut, bytesIn: buf.byteLength, ms: Math.round(performance.now() - start), status: res.status, tunnel });
     const out = new Response(buf, { status: res.status, statusText: res.statusText, headers: res.headers });
     // The constructor cannot set url, and Nym's own WASM HTTP client fails without it.
     Object.defineProperty(out, 'url', { value: res.url || url });
     return out;
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
-    record(reqId, { flow: id, route, host, rpc: rpcMethods(body), bytesOut, bytesIn: 0, ms: Math.round(performance.now() - start), status: 'error', error });
+    record(reqId, { flow: id, route, host, rpc: rpcMethods(body), bytesOut, bytesIn: 0, ms: Math.round(performance.now() - start), status: 'error', error, tunnel });
     throw err;
   } finally {
     release();
@@ -143,17 +147,17 @@ async function send(id: FlowId, route: Route, url: string, init: RequestInit | u
 }
 
 /** Send a request through the mixnet. Fails closed: if the tunnel never becomes ready, nothing goes out. */
-export async function routed(id: FlowId, url: string, init?: RequestInit): Promise<Response> {
+export async function routed(id: FlowId, url: string, init?: RequestInit, via?: Via): Promise<Response> {
   if (flow(id).route !== 'mixnet') throw new HostNotAllowed(`flow ${id} is not a mixnet flow`);
   checkHost(id, url);
-  const f = await waitReady();
+  const f = via?.fetch ?? (await waitReady());
   try {
-    return await send(id, 'mixnet', url, init, f);
+    return await send(id, 'mixnet', url, init, f, via?.tunnel);
   } catch (err) {
     // The first request to a host through the mixnet sometimes times out. A read is safe to repeat once, through the
     // tunnel only. A broadcast is not repeated here: it already goes to several RPCs at once.
     if (!mix || rpcMethods(init?.body)?.includes('eth_sendRawTransaction')) throw err;
-    return send(id, 'mixnet', url, init, mix);
+    return send(id, 'mixnet', url, init, via?.fetch ?? mix, via?.tunnel);
   }
 }
 

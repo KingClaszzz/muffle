@@ -45,6 +45,14 @@ describe('CSP', () => {
     const all = v.headers.flatMap((h: { headers: { key: string; value: string }[] }) => h.headers);
     expect(all.find((h: { key: string }) => h.key === 'Content-Security-Policy')?.value).toBe(CSP);
   });
+
+  // Each broadcast loads the Nym client again. If the browser had to ask the page host for it, the host would see the
+  // user's own address at the moment of every transaction.
+  it('comes with an immutable cache for the built files, so a broadcast does not contact the page host', () => {
+    const v = JSON.parse(readFileSync('vercel.json', 'utf8'));
+    const assets = v.headers.find((h: { source: string }) => h.source === '/assets/(.*)');
+    expect(assets.headers[0]).toEqual({ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' });
+  });
 });
 
 // PBKDF2 at 600k iterations is slow on purpose: each seal or unseal takes about a second, more on a busy machine.

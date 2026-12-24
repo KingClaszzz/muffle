@@ -1,0 +1,11 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "Muffle",
+  "description": "BNB Chain's MCP server (@bnb-chain/mcp) run inside Muffle, so every request the agent makes goes through the Nym mixnet and each transaction leaves from an exit of its own. It runs on the user's machine over stdio, so there is no public MCP endpoint. Testnet only.",
+  "image": "https://muffle-mu.vercel.app/favicon.svg",
+  "services": [{ "name": "web", "endpoint": "https://muffle-mu.vercel.app/#agent" }],
+  "x402Support": false,
+  "active": true,
+  "registrations": [{ "agentId": 3419, "agentRegistry": "eip155:97:0x8004A818BFB912233c491871b3d84c89A494BD9e" }],
+  "supportedTrust": []
+}

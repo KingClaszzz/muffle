@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import type { Hex } from 'viem';
 import { CHAINS, type ChainKey } from '../core/chains';
 import { routed } from '../core/net';
+import { beforeSend, broadcasts, prepareSendExit } from '../core/sendexit';
 import { broadcast } from '../core/wallet';
 
 const MAX_BODY = 1_000_000;
@@ -56,12 +57,13 @@ export function serveRpc(chain: ChainKey, port: number) {
       if (single?.method === 'net_version') return reply(200, { jsonrpc: '2.0', id: single.id, result: String(info.chain.id) });
       if (single?.method === 'eth_sendRawTransaction') {
         const hash = await broadcast(chain, (single.params?.[0] ?? '0x') as Hex);
-        console.log(`broadcast ${hash} through the mixnet`);
+        console.log(`broadcast ${hash} through the mixnet, from exit ${broadcasts.at(-1)?.sendExit}; reads use ${broadcasts.at(-1)?.readExit}`);
         return reply(200, { jsonrpc: '2.0', id: single.id, result: hash });
       }
       if (Array.isArray(parsed) && parsed.some((r) => r.method === 'eth_sendRawTransaction')) {
         return reply(200, parsed.map((r) => ({ jsonrpc: '2.0', id: r.id, error: { code: -32600, message: 'Send eth_sendRawTransaction on its own, not in a batch.' } })));
       }
+      if ([parsed].flat().some((r) => beforeSend(r.method))) prepareSendExit().catch(() => {}); // the send itself reports a failure
       const up = await routed(info.readFlow, info.readUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: text });
       res.writeHead(up.status, { 'content-type': 'application/json' });
       res.end(await up.text());

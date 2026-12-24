@@ -1,4 +1,4 @@
-import { direct, routed } from './net';
+import { direct, routed, type Via } from './net';
 
 export async function bnbUsd(): Promise<number> {
   const res = await routed('price', 'https://data-api.binance.vision/api/v3/ticker/price?symbol=BNBUSDT');
@@ -7,8 +7,8 @@ export async function bnbUsd(): Promise<number> {
 }
 
 /** The address a server sees when Muffle calls it: the Nym exit, not the user. */
-export async function exitIp(): Promise<string> {
-  const res = await routed('echo', 'https://api.ipify.org?format=json');
+export async function exitIp(via?: Via): Promise<string> {
+  const res = await routed('echo', 'https://api.ipify.org?format=json', undefined, via);
   return ((await res.json()) as { ip: string }).ip;
 }
 
@@ -24,7 +24,31 @@ export async function directIp(consent: { userAgreed: true }): Promise<string> {
 }
 
 export type ExitNode = { nodeId: number; hostname: string | null; exitIpr: boolean };
-type Described = { node_id: number; description?: { host_information?: { ip_address?: string[]; hostname?: string | null }; declared_role?: { exit_ipr?: boolean } } };
+type Described = { node_id: number; description?: { mixnet_websockets?: { wss_port?: number | null } | null; host_information?: { ip_address?: string[]; hostname?: string | null }; declared_role?: { entry?: boolean; exit_ipr?: boolean } } };
+
+let directory: Promise<Described[]> | null = null;
+
+/** nym-api's list of nodes, read once per page or process. The tunnel reads the same host at setup (a declared clearnet flow), so it learns nothing new. */
+function nymNodes(): Promise<Described[]> {
+  directory ??= direct('nym-topology', 'https://validator.nymtech.net/api/v1/nym-nodes/described', { userAgreed: true })
+    .then(async (res) => ((await res.json()) as { data: Described[] }).data)
+    .catch((err) => {
+      directory = null;
+      throw err;
+    });
+  return directory;
+}
+
+/** Every entry gateway a tunnel may open its connection to, as host:port. */
+export function matchGateways(nodes: Described[]): string[] {
+  return nodes.flatMap((n) => {
+    const host = n.description?.host_information?.hostname;
+    const port = n.description?.mixnet_websockets?.wss_port;
+    return n.description?.declared_role?.entry && host && port ? [`${host.toLowerCase()}:${port}`] : [];
+  });
+}
+
+export const gatewayHosts = async () => matchGateways(await nymNodes());
 
 /** Find the registered Nym node that owns an address, in nym-api's list of described nodes. */
 export function matchExit(nodes: Described[], ip: string): ExitNode | null {
@@ -32,13 +56,9 @@ export function matchExit(nodes: Described[], ip: string): ExitNode | null {
   return n ? { nodeId: n.node_id, hostname: n.description?.host_information?.hostname ?? null, exitIpr: !!n.description?.declared_role?.exit_ipr } : null;
 }
 
-/**
- * Nym's guide: "To confirm a Nym exit, compare the address with the exit gateway's IP address." Reads the same
- * nym-api the tunnel itself reads at setup (a declared clearnet flow), so it tells that host nothing new.
- */
+/** Nym's guide: "To confirm a Nym exit, compare the address with the exit gateway's IP address." */
 export async function exitNode(ip: string): Promise<ExitNode | null> {
-  const res = await direct('nym-topology', 'https://validator.nymtech.net/api/v1/nym-nodes/described', { userAgreed: true });
-  return matchExit(((await res.json()) as { data: Described[] }).data, ip);
+  return matchExit(await nymNodes(), ip);
 }
 
 /** Replace an IPv4/IPv6 address with a documentation address before it is shown in a shared report. */
