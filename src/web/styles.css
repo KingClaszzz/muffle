@@ -544,6 +544,7 @@ select.input {
 }
 
 .parts li {
+  position: relative;
   display: grid;
   align-content: start;
   gap: var(--m);
@@ -710,7 +711,6 @@ select.input {
 
 .proof {
   margin: 0;
-  perspective: 1000px;
 }
 
 .proof-face {
@@ -724,9 +724,88 @@ select.input {
     border-color 150ms ease;
 }
 
+/* Pointer feedback. Cards tilt toward the pointer (set in Landing.tsx) and their title line stands a little in front,
+   so the two layers slide apart. Rows get the square cursor of an arcade menu, in the gutter, so no text moves. */
+.proof-face,
+.parts li {
+  transform-style: preserve-3d;
+}
+
+.parts li,
+.two-col > .code {
+  transition: transform 400ms var(--ease-out);
+}
+
+.proof-head,
+.part-verdict {
+  transition: transform 400ms var(--ease-out);
+}
+
+.parts li::before {
+  content: '';
+  position: absolute;
+  inset: -2px 0 auto;
+  height: 2px;
+  background: var(--cyan);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 240ms steps(12, end);
+}
+
+.panel {
+  transition: border-color 150ms ease;
+}
+
+.board tbody td,
+.log tbody td,
+.tx-list li,
+.origins li {
+  transition: border-color 150ms ease;
+}
+
+.board tbody td:first-child::before,
+.log tbody td:first-child::before,
+.tx-list li::before,
+.origins li::before {
+  content: '';
+  position: absolute;
+  width: var(--m);
+  height: var(--m);
+  margin: calc(0.75em - var(--m) / 2) 0 0 calc(var(--m) * -2);
+  background: var(--cyan);
+  opacity: 0;
+  transform: translateX(calc(var(--m) * -1));
+  transition:
+    transform 120ms var(--ease-out),
+    opacity 120ms ease;
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .proof-face:hover {
+  .proof-face:hover,
+  .panel:hover {
     border-color: var(--rail);
+  }
+  .proof-face:hover .proof-head {
+    transform: translateZ(24px);
+  }
+  .parts li:hover .part-verdict {
+    transform: translateZ(12px);
+  }
+  .parts li:hover::before {
+    transform: none;
+  }
+  .board tbody tr:hover td,
+  .log tbody tr:hover td,
+  .tx-list li:hover,
+  .origins li:hover {
+    border-color: var(--rail);
+  }
+  .board tbody tr:hover td:first-child::before,
+  .log tbody tr:hover td:first-child::before,
+  .tx-list li:hover::before,
+  .origins li:hover::before {
+    opacity: 1;
+    transform: none;
   }
 }
 
@@ -1555,7 +1634,14 @@ select.input {
   .btn,
   .tab,
   .steps li,
-  .proof-face {
+  .proof-face,
+  .parts li::before,
+  .proof-head,
+  .part-verdict,
+  .board td:first-child::before,
+  .log td:first-child::before,
+  .tx-list li::before,
+  .origins li::before {
     transition: none;
   }
 }

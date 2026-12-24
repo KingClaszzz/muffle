@@ -407,6 +407,9 @@ Motion explains where something came from or confirms that something changed. Ev
 - **Split-flap verdicts:** in the leak, "who sees your IP" and score tables, each verdict or figure flips down into place (rotateX from -90°) as its row scrolls up, one column after the next, like a departures board. Scroll-driven.
 - **Print:** the net.ts excerpt is revealed top to bottom in twenty hard steps, like a terminal printing. The timeline is named on the `<pre>`, because the `<pre>` scrolls sideways.
 - **Magnetic actions:** the landing's two calls to action follow a fine pointer by at most 3px across and 2px down, through `translate`, so the 2px press still works. Only those buttons; wallet controls never move.
+- **Card tilt:** the report parts, the proof panels and the RPC code block tilt up to 3° toward a fine pointer, and the title line stands 12px to 24px in front, so the layers slide apart. The rail over a report part fills with cyan in twelve hard steps.
+- **Row cursor:** the row under the pointer gets an 8px cyan square in the gutter, like the cursor of an arcade menu, and its dotted rule brightens to Rail Violet. No text moves. It runs in 120ms.
+- **Wallet pointer feedback:** a panel's border brightens to Rail Violet and log rows take the row cursor. The live lane leans toward the pointer while it is over the lane. Panels and forms never tilt.
 - **Wallet entrance:** panels come in 12px from below, 60ms apart, when the wallet opens. A balance that changed ticks down 4px in green and settles to white. A new request row slides in 6px from above.
 - **Reduced motion:** entrances become plain fades; parallax, print, rows, flaps, swing, tilt and magnetic movement are off.
 

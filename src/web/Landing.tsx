@@ -4,7 +4,7 @@ import { Fragment, useEffect, type CSSProperties, type ReactNode } from 'react';
 import { ROUTED_HOSTS } from '../core/flows';
 import type { BypassRow } from '../core/report';
 import { MTT, REPO, agent, box, coldRange, control, door, identity, leak, leakNode, mainnetProof, netlog, nymNode, onchain, replay, report, runDate, scores, seconds, short } from './data';
-import { LaneView, Reveal } from './parts';
+import { fine, LaneView, Reveal } from './parts';
 
 const LEGEND = [
   { c: 'c-cyan', t: 'BSC read, testnet and mainnet' },
@@ -51,8 +51,6 @@ const Flap = ({ c, children }: { c: number; children: ReactNode }) => (
   </span>
 );
 
-const fine = () => matchMedia('(hover: hover) and (pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 const NETWORK: Record<string, string> = { 'bsc-testnet': 'BSC testnet', 'opbnb-testnet': 'opBNB testnet', bsc: 'BSC mainnet', ethereum: 'Ethereum' };
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const refusedHosts = [...new Set(agent.refused.map((r) => r.host))];
@@ -88,15 +86,15 @@ const PARTS = [
 ];
 
 export function Landing() {
-  // Proof panels tilt a degree or two toward a fine pointer; nothing on touch or with reduced motion.
+  // Cards tilt up to 3 degrees toward a fine pointer; nothing on touch or with reduced motion.
   useEffect(() => {
     if (!fine()) return;
-    const offs = [...document.querySelectorAll<HTMLElement>('.proof-face')].map((el) => {
+    const offs = [...document.querySelectorAll<HTMLElement>('.proof-face, .parts li, .two-col > .code')].map((el) => {
       const move = (e: PointerEvent) => {
         const r = el.getBoundingClientRect();
         const x = (e.clientX - r.left) / r.width - 0.5;
         const y = (e.clientY - r.top) / r.height - 0.5;
-        el.style.transform = `rotateX(${(-y * 4).toFixed(2)}deg) rotateY(${(x * 4).toFixed(2)}deg)`;
+        el.style.transform = `perspective(900px) rotateX(${(-y * 6).toFixed(2)}deg) rotateY(${(x * 6).toFixed(2)}deg)`;
       };
       const leave = () => (el.style.transform = '');
       el.addEventListener('pointermove', move);

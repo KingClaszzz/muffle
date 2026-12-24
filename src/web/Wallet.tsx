@@ -15,7 +15,7 @@ import { MTT, nymNode, seconds, short } from './data';
 import type { Lane } from './lane';
 import { watchLedger, type LedgerRow } from './ledger';
 import { runLeakTest, type Layer, type LeakResult } from './leaktest';
-import { Copy, LaneView, Reveal } from './parts';
+import { Copy, fine, LaneView, Reveal } from './parts';
 
 const KEYSTORE = 'muffle.keystore.v1';
 const ADDRESS = 'muffle.address.v1';
@@ -186,9 +186,22 @@ export default function Wallet() {
                   l.setExit(s.tunnel ? 'a separate exit' : mainExit.current);
                 });
                 const b = onEvent((e) => l.end(e.id, e.status !== 'error' && e.status < 400));
+                // The view leans toward the pointer only while it is over the lane, so nothing moves while you fill a form.
+                const el = document.querySelector<HTMLElement>('.side-lane')!;
+                const lean = (e: PointerEvent) => {
+                  const r = el.getBoundingClientRect();
+                  l.setLean(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
+                };
+                const level = () => l.setLean(0, 0);
+                if (fine()) {
+                  el.addEventListener('pointermove', lean);
+                  el.addEventListener('pointerleave', level);
+                }
                 return () => {
                   a();
                   b();
+                  el.removeEventListener('pointermove', lean);
+                  el.removeEventListener('pointerleave', level);
                   setLane(null);
                 };
               }}

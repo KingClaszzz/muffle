@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { directIp } from '../core/services';
 import { Lane, type LaneOptions } from './lane';
 
+/** A mouse is in use and motion is allowed. */
+export const fine = () => matchMedia('(hover: hover) and (pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export function LaneView({ className, layout, onLane }: { className?: string; layout: LaneOptions['layout']; onLane: (lane: Lane) => () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
