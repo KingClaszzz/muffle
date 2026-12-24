@@ -1,0 +1,145 @@
+{
+  "at": "2026-12-23T06:40:21.265Z",
+  "browser": "Chrome 159.0.8154.113, headless, driven by puppeteer-core",
+  "page": "production build on http://127.0.0.1:4173, with the CSP header",
+  "target": "bsc-testnet-rpc.publicnode.com (a routed host)",
+  "method": "The wallet's leak test runs twice. The control run tells Chrome to ignore the CSP (DevTools Page.setBypassCSP). reachedHost is true when the DevTools protocol saw response headers from the host, including responses CORS or ORB then hid from the page. The HTTP cache is off, so every path goes to the network on its own.",
+  "withCsp": [
+    {
+      "path": "fetch",
+      "guard": "Blocked",
+      "appVerdict": "Blocked",
+      "reachedHost": false,
+      "httpStatus": [],
+      "errors": []
+    },
+    {
+      "path": "XMLHttpRequest",
+      "guard": "Blocked",
+      "appVerdict": "Blocked",
+      "reachedHost": false,
+      "httpStatus": [],
+      "errors": [
+        "blocked: csp"
+      ]
+    },
+    {
+      "path": "WebSocket",
+      "guard": "Blocked",
+      "appVerdict": "Blocked",
+      "reachedHost": false,
+      "httpStatus": [],
+      "errors": []
+    },
+    {
+      "path": "EventSource",
+      "guard": "Blocked",
+      "appVerdict": "Blocked",
+      "reachedHost": false,
+      "httpStatus": [],
+      "errors": [
+        "blocked: csp"
+      ]
+    },
+    {
+      "path": "sendBeacon",
+      "guard": "Blocked",
+      "appVerdict": "Blocked",
+      "reachedHost": false,
+      "httpStatus": [],
+      "errors": []
+    },
+    {
+      "path": "image",
+      "guard": "Not covered",
+      "appVerdict": "Blocked",
+      "reachedHost": false,
+      "httpStatus": [],
+      "errors": [
+        "blocked: csp"
+      ]
+    },
+    {
+      "path": "script tag",
+      "guard": "Not covered",
+      "appVerdict": "Blocked",
+      "reachedHost": false,
+      "httpStatus": [],
+      "errors": [
+        "blocked: csp"
+      ]
+    }
+  ],
+  "controlWithoutCsp": [
+    {
+      "path": "fetch",
+      "guard": "Blocked",
+      "appVerdict": "Leaked",
+      "reachedHost": true,
+      "httpStatus": [
+        200
+      ],
+      "errors": []
+    },
+    {
+      "path": "XMLHttpRequest",
+      "guard": "Blocked",
+      "appVerdict": "Unclear",
+      "reachedHost": true,
+      "httpStatus": [
+        301
+      ],
+      "errors": []
+    },
+    {
+      "path": "WebSocket",
+      "guard": "Blocked",
+      "appVerdict": "Leaked",
+      "reachedHost": true,
+      "httpStatus": [
+        101
+      ],
+      "errors": []
+    },
+    {
+      "path": "EventSource",
+      "guard": "Blocked",
+      "appVerdict": "Unclear",
+      "reachedHost": true,
+      "httpStatus": [
+        301
+      ],
+      "errors": []
+    },
+    {
+      "path": "sendBeacon",
+      "guard": "Blocked",
+      "appVerdict": "Leaked",
+      "reachedHost": true,
+      "httpStatus": [
+        400
+      ],
+      "errors": []
+    },
+    {
+      "path": "image",
+      "guard": "Not covered",
+      "appVerdict": "Unclear",
+      "reachedHost": true,
+      "httpStatus": [
+        404
+      ],
+      "errors": []
+    },
+    {
+      "path": "script tag",
+      "guard": "Not covered",
+      "appVerdict": "Unclear",
+      "reachedHost": true,
+      "httpStatus": [
+        404
+      ],
+      "errors": []
+    }
+  ]
+}

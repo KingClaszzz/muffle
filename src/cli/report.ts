@@ -1,13 +1,23 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import type { Address, LocalAccount } from 'viem';
+import { createPublicClient, erc20Abi, formatUnits, http, type Address, type LocalAccount } from 'viem';
+import { bsc } from 'viem/chains';
 import { CHAINS, reader } from '../core/chains';
 import type { FlowId } from '../core/flows';
-import { baseline, events } from '../core/net';
+import { baseline, events, routed } from '../core/net';
 import { renderReport, type ReportData } from '../core/report';
 import { bnbUsd, directIp as directIp_, exitCountry, exitIp, exitNode, maskIp } from '../core/services';
 import { startTunnel, stopTunnel, tunnelState } from '../core/tunnel';
 import { balances, receipt, send, warmSend } from '../core/wallet';
 import { BYPASS_LIMITS, bypassCheckSupported, watchSockets } from './bypass';
+
+// Mainnet is read here only, to show the same routing on the network people use. The wallet itself stays on testnet.
+const MAINNET_RPC = 'https://bsc-dataseed.bnbchain.org';
+// The NYM token on BSC, as announced by the Nym team: https://forum.nym.com/t/nym-token-is-now-live-on-binance-smart-chain/1853
+const NYM_BEP20: Address = '0x31d0e332ccef98b583e40e0cefbb7502c9a6b3f8';
+const mainnet = createPublicClient({
+  chain: bsc,
+  transport: http(MAINNET_RPC, { fetchFn: (url, init) => routed('bsc-mainnet-read', String(url), init), timeout: 90_000, retryCount: 1 }),
+});
 
 type Opts = { runs: number; baseline: boolean; send: boolean; account?: LocalAccount; out: string };
 
@@ -21,7 +31,7 @@ async function timed<T>(fn: () => Promise<T>): Promise<[T, number]> {
 
 export async function runReport(o: Opts): Promise<number> {
   const supported = bypassCheckSupported();
-  const watch = watchSockets(); // subscribed before the tunnel starts, as Nym's guide requires
+  const watch = watchSockets({ enforce: true }); // subscribed before the tunnel starts, as Nym's guide requires
   console.log('Starting the Nym tunnel...');
   await startTunnel();
   const st = tunnelState();
@@ -58,10 +68,21 @@ export async function runReport(o: Opts): Promise<number> {
     await sample('bsc-read', 'eth_blockNumber', () => reader('bsc').getBlockNumber({ cacheTime: 0 }));
     await sample('bsc-read', 'balances (Multicall3 eth_call)', () => balances('bsc', owner, []));
     await sample('opbnb-read', 'eth_blockNumber', () => reader('opbnb').getBlockNumber({ cacheTime: 0 }));
+    await sample('bsc-mainnet-read', 'eth_blockNumber', () => mainnet.getBlockNumber({ cacheTime: 0 }));
     await sample('price', 'GET ticker/price', bnbUsd);
     await sample('echo', 'GET ip', exitIp);
   }
   console.log('');
+
+  let mainnetRead: ReportData['mainnet'];
+  try {
+    const read = (functionName: 'symbol' | 'decimals' | 'totalSupply') => mainnet.readContract({ address: NYM_BEP20, abi: erc20Abi, functionName });
+    const [block, symbol, decimals, supply] = await Promise.all([mainnet.getBlockNumber({ cacheTime: 0 }), read('symbol'), read('decimals'), read('totalSupply')]);
+    mainnetRead = { block: String(block), token: NYM_BEP20, symbol: String(symbol), decimals: Number(decimals), totalSupply: formatUnits(supply as bigint, Number(decimals)) };
+    console.log(`BSC mainnet block ${block}; ${String(symbol)} total supply ${mainnetRead.totalSupply}`);
+  } catch (e) {
+    failedSamples.push(`BSC mainnet NYM token read (${e instanceof Error ? e.message : String(e)})`);
+  }
 
   const txs: ReportData['txs'] = [];
   if (o.send && o.account) {
@@ -87,13 +108,14 @@ export async function runReport(o: Opts): Promise<number> {
     for (let i = 0; i < o.runs; i++) {
       add('bsc-read', 'eth_blockNumber', (await baseline('bsc-read', CHAINS.bsc.readUrl, rpcBody('eth_blockNumber'))).ms, 'directMs');
       add('opbnb-read', 'eth_blockNumber', (await baseline('opbnb-read', CHAINS.opbnb.readUrl, rpcBody('eth_blockNumber'))).ms, 'directMs');
+      add('bsc-mainnet-read', 'eth_blockNumber', (await baseline('bsc-mainnet-read', MAINNET_RPC, rpcBody('eth_blockNumber'))).ms, 'directMs');
       add('price', 'GET ticker/price', (await baseline('price', 'https://data-api.binance.vision/api/v3/ticker/price?symbol=BNBUSDT')).ms, 'directMs');
       add('echo', 'GET ip', (await baseline('echo', 'https://api.ipify.org?format=json')).ms, 'directMs');
     }
     directIp = await directIp_({ userAgreed: true }); // --baseline is the user's consent
   }
 
-  const { rows, bypasses } = watch.finish();
+  const { rows, bypasses, blocked } = watch.finish();
   await stopTunnel();
 
   const requests: ReportData['requests'] = {};
@@ -109,15 +131,17 @@ export async function runReport(o: Opts): Promise<number> {
     requests,
     sourceIp: { mixnet: mixIp, exitCountry: country, exitNode: node, direct: directIp && (directIp === mixIp ? directIp : maskIp(directIp)) },
     bypass: {
-      mechanism: 'Node `diagnostics_channel`, channels `net.client.socket` and `udp.socket`, subscribed before the tunnel starts. Hosts seen in the setup phase are the tunnel; any other host in the app phase is a bypass.',
+      mechanism: 'Node `diagnostics_channel`, channels `net.client.socket` and `udp.socket`, subscribed before the tunnel starts. Hosts seen in the setup phase are the tunnel; any other host in the app phase is a bypass. The same rule is enforced: in the app phase a connect to any other host, or a UDP send, is refused before it leaves (`muffle leak-test` checks this with a control run).',
       rows,
       result: !supported ? 'UNSUPPORTED' : bypasses.length ? 'FAIL' : 'PASS',
       bypasses,
+      blocked,
       limits: supported ? BYPASS_LIMITS : [`Node ${process.versions.node} is too old for this check (needs 22.17+, 24.2+ or 25+). The result is not trusted.`, ...BYPASS_LIMITS],
     },
     latency: [...lat.values()],
     failedSamples,
     txs,
+    mainnet: mainnetRead,
   };
 
   mkdirSync(o.out, { recursive: true });

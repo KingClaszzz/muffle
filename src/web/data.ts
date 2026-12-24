@@ -4,14 +4,22 @@ import type { Address, Hex } from 'viem';
 import report from '../../evidence/routing-report.json';
 import leak from '../../evidence/leak-test-browser.json';
 import netlog from '../../evidence/browser-netlog.json';
+import control from '../../evidence/leak-control-browser.json';
+import agent from '../../evidence/agent-report.json';
+import leakNode from '../../evidence/leak-test-node.json';
 import netSource from '../core/net.ts?raw';
 import deployments from '../../deployments/testnet.json';
 import type { ChainKey } from '../core/chains';
 import type { FlowId } from '../core/flows';
-import { median } from '../core/report';
+import { median, percentile } from '../core/report';
 import type { Token } from '../core/wallet';
 
-export { report, leak, netlog };
+export { report, leak, netlog, control, agent, leakNode };
+
+export type MainnetProof = { hash: string; url: string; block: string; feeBnb: string; broadcastMs: number; exit: { ip: string; country?: string; node: { nodeId: number } | null } };
+// Written by `muffle mainnet-proof --yes`; until that has run there is no file and nothing is shown.
+const proofs = import.meta.glob<{ default: MainnetProof }>('../../evidence/mainnet-proof.json', { eager: true });
+export const mainnetProof: MainnetProof | null = Object.values(proofs)[0]?.default ?? null;
 
 export const runDate = new Date(report.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -20,16 +28,15 @@ export const MTT: Record<ChainKey, Token> = {
   opbnb: { chain: 'opbnb', address: deployments.opbnb.MuffleTestToken as Address, symbol: 'MTT', decimals: 18 },
 };
 
-/** Calls the run timed both ways, with medians. */
-export const scores = report.latency
-  .filter((l) => l.directMs.length)
-  .map((l) => {
-    const nym = median(l.mixnetMs)!;
-    const direct = median(l.directMs)!;
-    return { flow: l.flow as FlowId, call: l.call, nym, direct, added: nym - direct };
-  });
+/** Every call the run timed, with medians. Broadcasts are timed once and through the mixnet only. */
+export const scores = report.latency.map((l) => {
+  const nym = median(l.mixnetMs)!;
+  const direct = median(l.directMs);
+  return { flow: l.flow as FlowId, call: l.call, nym, nymP95: percentile(l.mixnetMs, 0.95)!, direct, added: direct === null ? null : nym - direct, runs: l.mixnetMs.length };
+});
 
-const cold = report.latency.map((l) => l.mixnetMs[0]).filter((ms) => ms > 3000);
+// Only repeated calls: a broadcast is timed once, and its one sample includes signing, not just a cold connection.
+const cold = report.latency.filter((l) => l.mixnetMs.length > 1).map((l) => l.mixnetMs[0]).filter((ms) => ms > 3000);
 /** The slow first request to each new host, when the run had one. */
 export const coldRange: [number, number] | null = cold.length ? [Math.min(...cold), Math.max(...cold)] : null;
 
@@ -54,7 +61,9 @@ export type ChainTx = { label: string; chain: ChainKey; hash: Hex };
 
 export const onchain: ChainTx[] = [
   { label: 'tBNB transfer from the first prototype', chain: 'bsc', hash: '0xf3d1446e683b2501ec679666c3c19b99ddf2076af9c184354b155b7841df5e14' },
-  ...report.txs.slice(0, 1).map((t) => ({ label: 'tBNB transfer from the routing report run', chain: 'bsc' as const, hash: t.hash as Hex })),
+  ...report.txs.map((t) => ({ label: 'tBNB transfer from the routing report run', chain: (t.chain.startsWith('opBNB') ? 'opbnb' : 'bsc') as ChainKey, hash: t.hash as Hex })),
+  ...(agent.tx ? [{ label: "tBNB transfer by BNB Chain's MCP server, inside muffle mcp", chain: 'bsc' as const, hash: agent.tx.hash as Hex }] : []),
+  { label: 'tBNB transfer signed in MetaMask, sent through muffle rpc', chain: 'bsc', hash: '0xaf99d51b98a6ace2b1759f261dd03f809302156c7e03f7185c94ec6f25bab6aa' },
   { label: 'tBNB transfer signed by viem and broadcast through muffle rpc', chain: 'bsc', hash: '0x0b56a4928ec903eed2f45f86a14a7461b5afdee13f5ff0dfc238a63e7bcac4e0' },
   { label: 'Bridge deposit sent from the web wallet', chain: 'bsc', hash: '0x55106aae29450115bb3e7b849e9cf9241d271c08cbb16ff54db7820fe480d16f' },
   { label: 'MTT minted from the web wallet', chain: 'opbnb', hash: '0xe5ec5683158c4babdacaf31350a9a9ee0dde873b05cc0d2a92f2ab396dc1f1f9' },
@@ -63,6 +72,11 @@ export const onchain: ChainTx[] = [
   { label: 'tBNB bridged from BSC testnet to opBNB testnet', chain: 'bsc', hash: '0x018015998163c77eaa4acc0c1dda2bd5e4bc3f9b85c21407c35b75b8e07e146d' },
   { label: 'MTT transfer', chain: 'bsc', hash: '0x436408dffbd38b79becab0299b7afd64eb6a73745e2dfbeb932df517c99682bf' },
 ];
+
+/** Source and evidence on GitHub, so every record the page quotes can be opened. */
+export const REPO = 'https://github.com/KingClaszzz/muffle/blob/main';
+
+export const nymNode = (id: number) => `https://nym.com/explorer/nym-node/${id}`;
 
 export const short = (h: string) => `${h.slice(0, 10)}…${h.slice(-6)}`;
 

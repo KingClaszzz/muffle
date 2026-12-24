@@ -8,6 +8,10 @@ import { CHAINS, type ChainKey } from '../core/chains';
 import { bnbUsd } from '../core/services';
 import { onTunnel, startTunnel, stopTunnel, tunnelState } from '../core/tunnel';
 import { balances, receipt, send, tokenInfo, type Token } from '../core/wallet';
+import { agentCheck, runMcp } from './agent';
+import { watchSockets } from './bypass';
+import { leakTestNode } from './leaknode';
+import { mainnetProof } from './mainnet';
 import { runReport } from './report';
 import { serveRpc } from './rpc';
 import { serveApp } from './serve';
@@ -20,8 +24,12 @@ const HELP = `muffle: a BNB Chain testnet wallet whose every request goes throug
   muffle rpc [--chain bsc|opbnb] [--port 8545]     JSON-RPC on 127.0.0.1 for any wallet or agent
   muffle serve [--port 4173]                      the web wallet from 127.0.0.1
   muffle report [--runs 5] [--baseline] [--send]  write evidence/routing-report.md
+  muffle mainnet-proof [--yes]                    one zero-value BSC mainnet transfer to yourself, key from MUFFLE_MAINNET_KEY
+  muffle leak-test                                six direct paths tried with the socket lock on, then off
+  muffle mcp                                      BNB Chain's MCP server on stdio, every request through the mixnet
+  muffle agent-check [--send]                     call that server's tools like an agent; write evidence/agent-report.md
 
-The signing key is read from MUFFLE_TEST_KEY (environment or .env.local). Testnet only.
+The signing key is read from MUFFLE_TEST_KEY (environment or .env.local). Testnet only, except mainnet-proof.
 Add --verbose to see the Nym client's own log lines.`;
 
 const { values, positionals } = parseArgs({
@@ -36,6 +44,7 @@ const { values, positionals } = parseArgs({
     baseline: { type: 'boolean', default: false },
     send: { type: 'boolean', default: false },
     verbose: { type: 'boolean', default: false },
+    yes: { type: 'boolean', default: false },
     out: { type: 'string', default: 'evidence' },
     help: { type: 'boolean', short: 'h', default: false },
   },
@@ -121,7 +130,9 @@ switch (cmd) {
   }
   case 'rpc': {
     const port = Number(values.port ?? 8545);
+    const watch = watchSockets({ enforce: true });
     await ready();
+    watch.setPhase('app');
     serveRpc(chain, port);
     // One tunnel per process (a mix-fetch limit), so a dead exit means starting muffle rpc again.
     onTunnel((s) => {
@@ -148,6 +159,21 @@ switch (cmd) {
       out: values.out,
     });
     process.exit(code);
+  }
+  case 'mainnet-proof': {
+    const k = process.env.MUFFLE_MAINNET_KEY?.trim();
+    if (!k || !/^0x[0-9a-fA-F]{64}$/.test(k)) fail('Set MUFFLE_MAINNET_KEY to the 0x-prefixed private key of a fresh BSC mainnet address holding a little BNB for gas.');
+    process.exit(await mainnetProof(privateKeyToAccount(k as Hex), values.yes, values.out));
+  }
+  case 'leak-test':
+    process.exit(await leakTestNode(values.out));
+  case 'mcp':
+    await runMcp(process.env.MUFFLE_AGENT_LOG);
+    break;
+  case 'agent-check': {
+    const key = process.env.MUFFLE_TEST_KEY ? (account(), process.env.MUFFLE_TEST_KEY.trim() as Hex) : null; // account() checks the format
+    if (!key && values.send) fail('agent-check --send needs MUFFLE_TEST_KEY.');
+    process.exit(await agentCheck(key, values.send, values.out));
   }
   default:
     console.log(HELP);

@@ -1,0 +1,46 @@
+{
+  "at": "2026-12-24T07:32:12.954Z",
+  "runtime": "Node 22.24.0 (win32)",
+  "chain": "BSC mainnet (56)",
+  "what": "A zero-value transfer to the sender, prepared with the read RPC, signed on this machine and broadcast to a different RPC, both through the Nym mixnet.",
+  "hash": "0x5d0c1edf8cb18e56fb777626ad3f7507e052a01d0f3875007c76882efff89b0d",
+  "url": "https://bscscan.com/tx/0x5d0c1edf8cb18e56fb777626ad3f7507e052a01d0f3875007c76882efff89b0d",
+  "from": "0x1796751c30C66d1851541761026Ff8C9Abe60a93",
+  "status": "success",
+  "block": "141177191",
+  "feeBnb": "0.00000105",
+  "broadcastMs": 6307,
+  "readHost": "bsc-dataseed.bnbchain.org",
+  "sendHost": "bsc-rpc.publicnode.com",
+  "exit": {
+    "ip": "185.253.118.108",
+    "country": "FR",
+    "node": {
+      "nodeId": 2763,
+      "hostname": null,
+      "exitIpr": true
+    }
+  },
+  "bypass": {
+    "result": "PASS",
+    "rows": [
+      {
+        "phase": "setup",
+        "host": "validator.nymtech.net:443",
+        "connections": 3
+      },
+      {
+        "phase": "setup",
+        "host": "exits-nl-19.aurorasky.org:9001",
+        "connections": 2
+      },
+      {
+        "phase": "app",
+        "host": "validator.nymtech.net:443",
+        "connections": 1
+      }
+    ],
+    "bypasses": [],
+    "blocked": []
+  }
+}

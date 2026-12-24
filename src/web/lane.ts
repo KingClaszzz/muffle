@@ -7,6 +7,8 @@ import type { FlowId } from '../core/flows';
 // Colour tokens from styles.css, so the lane and the legends share one palette.
 export const FLOW_TOKEN: Partial<Record<FlowId, string>> = {
   'bsc-read': '--cyan',
+  'bsc-mainnet-read': '--cyan',
+  'bsc-mainnet-send': '--pink',
   'opbnb-read': '--yellow',
   'bsc-send': '--pink',
   'opbnb-send': '--pink',
@@ -17,7 +19,7 @@ export const FLOW_TOKEN: Partial<Record<FlowId, string>> = {
 
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-const LANE_ORDER: FlowId[] = ['bsc-read', 'bsc-send', 'opbnb-read', 'opbnb-send', 'price', 'echo', 'geo'];
+const LANE_ORDER: FlowId[] = ['bsc-read', 'bsc-mainnet-read', 'bsc-send', 'bsc-mainnet-send', 'opbnb-read', 'opbnb-send', 'price', 'echo', 'geo'];
 
 // Depths grow geometrically, so the gates sit at even steps on screen instead of bunching at the horizon.
 const GATES = [

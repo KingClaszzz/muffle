@@ -143,6 +143,25 @@ textarea {
   white-space: nowrap;
 }
 
+/* Hosts and figures that open a record stay quiet until pointed at, so a table of links still reads as a table. */
+a.host,
+a.score-value {
+  color: inherit;
+  text-decoration: underline dotted var(--edge) 2px;
+  text-underline-offset: 4px;
+  transition:
+    color 150ms ease,
+    text-decoration-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  a.host:hover,
+  a.score-value:hover {
+    color: var(--cyan);
+    text-decoration-color: var(--cyan);
+  }
+}
+
 .muted {
   color: var(--muted);
 }
@@ -264,7 +283,8 @@ select.input {
   background-position: right 16px center;
 }
 
-.field-error {
+.field-error,
+.field > .field-error {
   color: var(--danger);
   font-size: var(--t-small);
 }
@@ -446,6 +466,8 @@ select.input {
   right: calc(var(--m) * 3);
   bottom: calc(var(--m) * 3);
   max-width: 26rem;
+  padding: var(--m) calc(var(--m) * 1.5);
+  background: var(--ground); /* the lane drifts under it on scroll */
   text-align: right;
 }
 
@@ -498,6 +520,54 @@ select.input {
   color: var(--muted);
 }
 
+.section h3 {
+  font-size: var(--t-h3);
+}
+
+/* A second table in the same section, under the first. */
+.two-col.sub {
+  margin-top: calc(var(--m) * 10);
+}
+
+.board th {
+  white-space: nowrap;
+}
+
+/* The routing report's four parts, each a verdict under a rail. */
+.parts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(var(--m) * 3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.parts li {
+  display: grid;
+  align-content: start;
+  gap: var(--m);
+  padding-top: calc(var(--m) * 2);
+  border-top: 2px solid var(--rail);
+}
+
+.part-verdict {
+  font: 500 var(--t-body) / 1.35 var(--body);
+  color: var(--text);
+}
+
+.topnav {
+  display: flex;
+  gap: calc(var(--m) * 3);
+  margin: 0 auto 0 calc(var(--m) * 4);
+}
+
+@media (max-width: 1000px) {
+  .parts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Boards: arcade tables with pixel-dotted rules */
 
 .board {
@@ -515,7 +585,7 @@ select.input {
 
 .board td {
   padding: calc(var(--m) * 2) calc(var(--m) * 2) calc(var(--m) * 2) 0;
-  vertical-align: top;
+  vertical-align: baseline;
   border-bottom: 2px dotted var(--line);
 }
 
@@ -574,6 +644,7 @@ select.input {
   font: 400 var(--t-mono) / 1.7 var(--mono);
   overflow-x: auto;
   white-space: pre;
+  font-variant-ligatures: none; /* JetBrains Mono would draw !== as one glyph */
 }
 
 .code .c-muted {
@@ -672,6 +743,13 @@ select.input {
   border-color: var(--line);
   background: var(--ground);
   font-size: 0.8125rem;
+  white-space: pre-wrap; /* the fail-closed lines are the point, so wrap them instead of cutting them off */
+}
+
+/* A wrapped line continues under the code, not under its number. */
+.proof-code .ln {
+  padding-left: 6ch;
+  text-indent: -6ch;
 }
 
 .ln {
@@ -741,6 +819,43 @@ select.input {
       animation-timeline: view();
       animation-range: entry 0% entry 70%;
     }
+    /* The two records beside the code swing in on their outer edge, like cards dealt onto the table. */
+    .proof-stack .rise {
+      transform-origin: 100% 50%;
+      animation-name: swing;
+    }
+    /* Verdicts flip down into place like a split-flap scoreboard, one column after the next. */
+    .flap {
+      display: inline-block;
+      transform-origin: 50% 0;
+      animation: flap linear both;
+      animation-timeline: view();
+      animation-range: cover calc(6% + var(--c, 0) * 4%) cover calc(20% + var(--c, 0) * 4%);
+    }
+  }
+}
+
+@keyframes swing {
+  from {
+    transform: perspective(1200px) rotateY(-16deg) translateX(32px);
+    opacity: 0.25;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes flap {
+  from {
+    transform: perspective(300px) rotateX(-90deg);
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  to {
+    transform: perspective(300px) rotateX(0deg);
   }
 }
 
@@ -759,7 +874,8 @@ select.input {
 @media (prefers-reduced-motion: no-preference) {
   .hero h1 .word {
     display: inline-block;
-    animation: word-in 560ms var(--ease-out) both;
+    transform-origin: 50% 100%;
+    animation: word-flip 560ms var(--ease-out) both;
     animation-delay: calc(120ms + var(--i) * 70ms);
   }
   .hero-sub {
@@ -777,6 +893,14 @@ select.input {
   }
 }
 
+/* Each headline word stands up from the floor of the lane, hinged on its baseline. */
+@keyframes word-flip {
+  from {
+    opacity: 0;
+    transform: perspective(500px) rotateX(-80deg);
+  }
+}
+
 /* The two calls to action follow the pointer by a few pixels (set in Landing.tsx), and settle back. */
 .mag {
   transition:
@@ -789,8 +913,9 @@ select.input {
 
 @supports (animation-timeline: scroll()) {
   @media (prefers-reduced-motion: no-preference) {
-    /* Parallax: as the hero scrolls away the lane drifts down, so it moves slower than the text over it. */
+    /* Parallax: as the hero scrolls away the lane drifts down and tips back, so it moves slower than the text over it. */
     .hero > .lane {
+      transform-origin: 50% 100%;
       animation: drift linear both;
       animation-timeline: scroll(root);
       animation-range: 0 100svh;
@@ -800,7 +925,8 @@ select.input {
 
 @keyframes drift {
   to {
-    transform: translateY(22svh);
+    transform: perspective(900px) translateY(22svh) rotateX(14deg);
+    opacity: 0.35;
   }
 }
 
@@ -926,7 +1052,10 @@ select.input {
     height: clamp(300px, 52svh, 440px);
   }
   .hero-caption {
-    position: static;
+    position: relative;
+    right: auto;
+    bottom: auto;
+    max-width: none;
     order: 4;
     text-align: left;
     padding: calc(var(--m) * 2) calc(var(--m) * 3) 0;
@@ -937,6 +1066,29 @@ select.input {
   }
   .score {
     gap: calc(var(--m) * 2);
+  }
+  /* On a phone the headline comes first; the score line follows the actions. */
+  .hero > .wrap {
+    display: flex;
+    flex-direction: column;
+  }
+  .hero .topbar {
+    display: contents;
+  }
+  .hero .wordmark {
+    padding-top: calc(var(--m) * 2);
+  }
+  .hero .topnav {
+    margin: var(--m) 0 0;
+  }
+  .parts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hero .score {
+    position: relative;
+    z-index: 2;
+    order: 2;
+    padding-bottom: calc(var(--m) * 3);
   }
   .two-col,
   .proof-grid {
@@ -959,33 +1111,41 @@ select.input {
     padding: 0;
     border: 0;
   }
-  .board.scores thead {
+  .board.scores thead,
+  .board.split thead {
     display: none;
   }
-  .board.scores tr {
+  .board.scores tr,
+  .board.split tr {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--m) calc(var(--m) * 2);
     padding-block: calc(var(--m) * 2);
     border-bottom: 2px dotted var(--line);
   }
-  .board.scores td {
+  .board.scores td,
+  .board.split td {
     padding: 0;
     border: 0;
     text-align: left;
   }
-  .board.scores td:first-child {
+  .board.scores td:first-child,
+  .board.split td:first-child {
     grid-column: 1 / -1;
   }
   .board.scores td:first-child br {
     display: none;
   }
-  .board.scores td[data-label]::before {
+  .board.scores td[data-label]::before,
+  .board.split td[data-label]::before {
     content: attr(data-label);
     display: block;
     margin-bottom: 4px;
-    font-size: var(--t-small);
+    font: 400 var(--t-small) / 1.3 var(--body);
     color: var(--muted);
+  }
+  .board td[data-label]:empty {
+    display: none;
   }
   .section {
     padding-top: calc(var(--m) * 10);
@@ -1297,7 +1457,7 @@ select.input {
   text-align: right;
 }
 
-.log td:first-child {
+.log.req td:first-child {
   white-space: nowrap;
 }
 

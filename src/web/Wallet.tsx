@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { isAddress, type Address, type Hex, type LocalAccount } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { depositToOpbnb, OPBNB_TESTNET_BRIDGE } from '../core/bridge';
@@ -9,7 +9,7 @@ import { ROUTED_HOSTS } from '../core/flows';
 import { bnbUsd, exitCountry, exitIp, exitNode, type ExitNode } from '../core/services';
 import { onTunnel, startTunnel, stopTunnel, tunnelState, type TunnelState } from '../core/tunnel';
 import { balances, mintTest, receipt, send, tokenTransfers, warmSend, type Balance, type Step, type Transfer } from '../core/wallet';
-import { MTT, seconds, short } from './data';
+import { MTT, nymNode, seconds, short } from './data';
 import type { Lane } from './lane';
 import { watchLedger, type LedgerRow } from './ledger';
 import { runLeakTest, type Layer, type LeakResult } from './leaktest';
@@ -143,7 +143,7 @@ export default function Wallet() {
       <main className="app-grid">
         <div className="col">
           {account ? (
-            <Account account={account} ready={tunnel.state === 'ready'} />
+            <Account account={account} ready={tunnel.state === 'ready'} failed={tunnel.state === 'failed'} />
           ) : sealed ? (
             <Unlock
               sealed={sealed}
@@ -221,22 +221,42 @@ export default function Wallet() {
 }
 
 function TunnelStatus({ tunnel, exit }: { tunnel: TunnelState; exit: Exit }) {
-  const now = useNow(1000, tunnel.state === 'starting');
+  // Green only once a reply has come back through the tunnel, not when the handshake finishes.
+  const first = useEvents().find((e) => e.route === 'mixnet' && e.status !== 'error' && e.status < 400);
+  const now = useNow(1000, tunnel.state === 'starting' || (tunnel.state === 'ready' && !first));
   if (tunnel.state === 'starting')
     return (
       <div className="status" role="status">
         <strong className="wait">
-          Connecting to the mixnet, <span className="fig">{Math.max(0, Math.floor((now - tunnel.since) / 1000))} s</span>
+          Connecting to the mixnet,{' '}
+          <span className="fig" aria-hidden="true">
+            {Math.max(0, Math.floor((now - tunnel.since) / 1000))} s
+          </span>
         </strong>
-        <span className="muted">Usually 10 to 40 s. Nothing is sent until it is up.</span>
+        <span className="muted">
+          {now - tunnel.since > 40_000 ? 'Taking longer than usual: some exits do not answer, and Muffle tries up to ten.' : 'Usually 10 to 40 s.'} Nothing is sent until it is up.
+        </span>
+      </div>
+    );
+  if (tunnel.state === 'ready' && !first)
+    return (
+      <div className="status" role="status">
+        <strong className="wait">
+          Tunnel up in <span className="fig">{seconds(tunnel.setupMs)}</span>, waiting for the first reply
+        </strong>
+        <span className="muted">
+          {now - tunnel.since > 45_000
+            ? 'This exit is slow. New exit reloads the page with another one.'
+            : 'The first request to each server sets up TLS across the mixnet, often 10 to 30 s.'}
+        </span>
       </div>
     );
   if (tunnel.state === 'ready')
     return (
       <div className="status" role="status">
         <strong className="ok">
-        Mixnet ready in <span className="fig">{seconds(tunnel.setupMs)}</span>
-      </strong>
+          Mixnet ready in <span className="fig">{seconds(tunnel.setupMs)}</span>
+        </strong>
         <span className="muted">
           {exit ? (
             <>
@@ -533,7 +553,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'history', label: 'History' },
 ];
 
-function Account({ account, ready }: { account: LocalAccount; ready: boolean }) {
+function Account({ account, ready, failed }: { account: LocalAccount; ready: boolean; failed: boolean }) {
   const [bal, setBal] = useState<Record<ChainKey, Balance[]> | null>(null);
   const [balAt, setBalAt] = useState<number | null>(null);
   const [balErr, setBalErr] = useState<string | null>(null);
@@ -589,9 +609,15 @@ function Account({ account, ready }: { account: LocalAccount; ready: boolean }) 
       <section className="panel" aria-labelledby="acct-h">
         <div className="panel-head">
           <h2 id="acct-h">Your wallet</h2>
-          <button className="btn btn-small btn-quiet" onClick={refresh} disabled={loading}>
-            {loading ? 'Reading' : 'Refresh'}
-          </button>
+          {failed ? (
+            <button className="btn btn-small btn-primary" onClick={() => location.reload()}>
+              Reconnect
+            </button>
+          ) : (
+            <button className="btn btn-small btn-quiet" onClick={refresh} disabled={loading}>
+              {loading ? 'Reading' : 'Refresh'}
+            </button>
+          )}
         </div>
         <div className="addr">
           <span className="mono">{account.address}</span>
@@ -612,22 +638,38 @@ function Account({ account, ready }: { account: LocalAccount; ready: boolean }) 
                   </div>
                 ))
               ) : (
-                <p className="muted small">{loading ? 'Reading through the mixnet' : 'Not read yet'}</p>
+                <p className="muted small">{failed ? 'Not read' : loading ? 'Reading' : 'Not read yet'}</p>
               )}
             </div>
           ))}
         </div>
         <p className="small muted">
-          {balErr ? (
+          {failed ? (
+            <span className="field-error">The mixnet connection failed, so nothing more is read or sent. Reconnect reloads the page with a new exit; you unlock again.</span>
+          ) : balErr ? (
             <span className="field-error">{balErr}</span>
           ) : balAt ? (
             `Read through the mixnet ${Math.max(0, Math.round((now - balAt) / 1000))} s ago.`
+          ) : ready ? (
+            'Reading through the mixnet. The first request to each server can take 10 to 30 s.'
           ) : (
             'Waiting for the mixnet before the first read.'
           )}{' '}
           {price !== null && `BNB is $${price.toFixed(2)} on Binance, fetched through the mixnet. Test BNB has no value.`}
         </p>
       </section>
+
+      {bal && CHAIN_KEYS.every((c) => bal[c].every((b) => Number(b.formatted) === 0)) && (
+        <div className="panel">
+          <p className="small">
+            This address has no test BNB yet.{' '}
+            <a href={FAUCET} target="_blank" rel="noreferrer">
+              Get some from the BNB Chain faucet
+            </a>
+            , then Refresh. Meanwhile, <a href="/#onchain">these transactions</a> already went through the mixnet.
+          </p>
+        </div>
+      )}
 
       <section className="panel" aria-label="Actions">
         <div className="tabs" role="tablist" aria-label="Actions" onKeyDown={onTabKey}>
@@ -648,7 +690,7 @@ function Account({ account, ready }: { account: LocalAccount; ready: boolean }) 
         </div>
         <div role="tabpanel" id={`pane-${tab}`} aria-labelledby={`tab-${tab}`}>
           {tab === 'send' && <SendForm account={account} bal={bal} can={can} ready={ready} warm={warm} start={tx.start} />}
-          {tab === 'receive' && <Receive account={account} can={can} start={tx.start} />}
+          {tab === 'receive' && <Receive account={account} bal={bal} can={can} start={tx.start} />}
           {tab === 'bridge' && <BridgeForm account={account} bal={bal} can={can} start={tx.start} />}
           {tab === 'history' && <History account={account} items={history} />}
         </div>
@@ -746,7 +788,8 @@ function SendForm({
   );
 }
 
-function Receive({ account, can, start }: { account: LocalAccount; can: boolean; start: Start }) {
+function Receive({ account, bal, can, start }: { account: LocalAccount; bal: Record<ChainKey, Balance[]> | null; can: boolean; start: Start }) {
+  const gas = (c: ChainKey) => Number(bal?.[c].find((b) => b.symbol === 'tBNB')?.formatted ?? 0) > 0;
   return (
     <div className="form">
       <p>Send tBNB or MTT to this address on BSC testnet or opBNB testnet.</p>
@@ -762,13 +805,16 @@ function Receive({ account, can, start }: { account: LocalAccount; can: boolean;
           <button
             key={c}
             className="btn"
-            disabled={!can}
+            disabled={!can || !gas(c)}
             onClick={() => start(c, `Mint 100 MTT on ${CHAINS[c].name}`, (onStep) => mintTest(MTT[c], account, '100', onStep))}
           >
             Mint 100 MTT on {CHAINS[c].name}
           </button>
         ))}
       </div>
+      {bal && !CHAIN_KEYS.every(gas) && (
+        <p className="small muted">Minting needs a little tBNB for gas on that chain, and this address has none there yet.</p>
+      )}
       <p className="small">
         <a href={FAUCET} target="_blank" rel="noreferrer">
           Get tBNB from the BNB Chain faucet
@@ -829,7 +875,18 @@ function History({ account, items }: { account: LocalAccount; items: HistoryItem
   const me = account.address.toLowerCase();
   return (
     <div className="form">
-      <p className="small muted">Explorer links open outside the mixnet, so the explorer sees your IP next to the transaction.</p>
+      <p className="small muted">
+        Explorer links open outside the mixnet, so the explorer sees your IP next to the transaction. Your address on{' '}
+        {CHAIN_KEYS.map((c, i) => (
+          <Fragment key={c}>
+            {i > 0 && ' and '}
+            <a href={`${CHAINS[c].explorer}/address/${account.address}`} target="_blank" rel="noreferrer">
+              {CHAINS[c].name}
+            </a>
+          </Fragment>
+        ))}
+        .
+      </p>
       <h3>Sent from this browser</h3>
       {items.length === 0 ? (
         <p className="empty small">Nothing yet.</p>
@@ -896,7 +953,9 @@ function Privacy({ exit, ready }: { exit: Exit; ready: boolean }) {
           {exit?.country && <span className="small muted">Country: {country(exit.country)}</span>}
           {exit?.node ? (
             <span className="small muted">
-              Nym node {exit.node.nodeId}
+              <a href={nymNode(exit.node.nodeId)} target="_blank" rel="noreferrer">
+                Nym node {exit.node.nodeId}
+              </a>
               {exit.node.hostname && <span className="mono"> {exit.node.hostname}</span>}, listed in nym-api{exit.node.exitIpr ? ' as an exit gateway' : ''}
             </span>
           ) : (
@@ -919,15 +978,17 @@ function Privacy({ exit, ready }: { exit: Exit; ready: boolean }) {
 
 function Requests() {
   const list = useEvents();
-  const mixnet = list.filter((e) => e.route === 'mixnet').length;
-  const direct = list.length - mixnet;
+  const mixnet = list.filter((e) => e.route === 'mixnet');
+  const replied = mixnet.filter((e) => e.status !== 'error' && e.status < 400).length;
+  const direct = list.length - mixnet.length;
   const recent = list.slice(-10).reverse();
   return (
     <section className="panel" aria-labelledby="req-h">
       <div className="panel-head">
         <h2 id="req-h">Requests</h2>
         <span className="small">
-          <span className="c-green">{mixnet} through the mixnet</span>, <span className={direct ? 'c-yellow' : 'muted'}>{direct} direct</span>
+          <span className="c-green">{replied} replied through the mixnet</span>
+          {mixnet.length > replied && <span className="c-danger">, {mixnet.length - replied} failed</span>}, <span className={direct ? 'c-yellow' : 'muted'}>{direct} direct</span>
         </span>
       </div>
       {recent.length === 0 ? (

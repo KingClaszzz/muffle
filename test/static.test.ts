@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { CSP } from '../src/core/csp';
 import { ROUTED_HOSTS } from '../src/core/flows';
 import { seal, unseal } from '../src/core/keystore';
-import { median, renderReport } from '../src/core/report';
+import { median, percentile, renderReport } from '../src/core/report';
 import { assertTestnet } from '../src/core/chains';
 import { LOG_RANGE } from '../src/core/wallet';
 import { classify } from '../src/web/ledger';
@@ -17,8 +17,8 @@ function files(dir: string): string[] {
 }
 
 describe('no direct network calls outside net.ts', () => {
-  // The leak test panel opens direct connections on purpose, to prove CSP blocks them.
-  const allowed = [join('src', 'core', 'net.ts'), join('src', 'web', 'leaktest.ts'), join('src', 'web', 'guard.ts')];
+  // The two leak tests open direct connections on purpose, to prove the CSP and the socket lock block them.
+  const allowed = [join('src', 'core', 'net.ts'), join('src', 'web', 'leaktest.ts'), join('src', 'web', 'guard.ts'), join('src', 'cli', 'leaknode.ts')];
   const banned = /\bfetch\(|XMLHttpRequest|new WebSocket\(|new EventSource\(|sendBeacon\(/;
   for (const f of files('src')) {
     if (allowed.some((a) => f.endsWith(a))) continue;
@@ -78,6 +78,14 @@ describe('report', () => {
     expect(median([4, 1, 3, 2])).toBe(3);
     expect(median([])).toBeNull();
   });
+
+  it('takes nearest-rank p95', () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => i + 1);
+    expect(percentile(twenty, 0.95)).toBe(19);
+    expect(percentile([7], 0.95)).toBe(7);
+    expect(percentile([3, 1, 2], 0.95)).toBe(3);
+    expect(percentile([], 0.95)).toBeNull();
+  });
   it('renders the four parts Nym asks for and flags clearnet flows', () => {
     const md = renderReport({
       runtime: 'Node test', mixFetch: '0', at: 'now', setupMs: 1000, firstRequestMs: 2000, requests: { 'bsc-read': 2 },
@@ -89,7 +97,7 @@ describe('report', () => {
     for (const h of ['## 1. Outbound flows', '## 2. Source IP', '## 3. Bypass check', '## 4. Latency']) expect(md).toContain(h);
     expect(md).toContain('**FAIL**');
     expect(md).toContain('the addresses differ');
-    expect(md).toContain('| BSC testnet read RPC | eth_blockNumber | 2.00 s | 0.10 s | 2 |');
+    expect(md).toContain('| BSC testnet read RPC | eth_blockNumber | 2.00 s | 3.00 s | 0.10 s | 0.10 s | 2 |');
   });
 });
 

@@ -30,6 +30,10 @@ export class HostNotAllowed extends Error {}
 const MAX_IN_FLIGHT = 3; // Nym's docs: concurrent requests queue at the sender anyway; keep a small limit.
 const READY_WAIT_MS = 90_000;
 
+// Taken at load, so code that later replaces the global fetch (`muffle mcp` does, for a third-party server) cannot
+// route Muffle's own direct requests back into itself.
+const platformFetch = globalThis.fetch.bind(globalThis);
+
 let mix: MixFetch | null = null;
 let readyWaiters: Array<() => void> = [];
 let inFlight = 0;
@@ -125,7 +129,10 @@ async function send(id: FlowId, route: Route, url: string, init: RequestInit | u
     // Read the body here so the timing covers the whole response, then hand back an equivalent Response.
     const buf = await res.arrayBuffer();
     record(reqId, { flow: id, route, host, rpc: rpcMethods(body), bytesOut, bytesIn: buf.byteLength, ms: Math.round(performance.now() - start), status: res.status });
-    return new Response(buf, { status: res.status, statusText: res.statusText, headers: res.headers });
+    const out = new Response(buf, { status: res.status, statusText: res.statusText, headers: res.headers });
+    // The constructor cannot set url, and Nym's own WASM HTTP client fails without it.
+    Object.defineProperty(out, 'url', { value: res.url || url });
+    return out;
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     record(reqId, { flow: id, route, host, rpc: rpcMethods(body), bytesOut, bytesIn: 0, ms: Math.round(performance.now() - start), status: 'error', error });
@@ -153,14 +160,14 @@ export async function routed(id: FlowId, url: string, init?: RequestInit): Promi
 /** A direct request, only for flows the table marks clearnet, and only when the caller passes the user's consent. */
 export async function direct(id: FlowId, url: string, consent: { userAgreed: true }, init?: RequestInit): Promise<Response> {
   if (flow(id).route !== 'clearnet' || !consent.userAgreed) throw new HostNotAllowed(`flow ${id} may not go direct`);
-  return send(id, 'clearnet', url, init, globalThis.fetch.bind(globalThis));
+  return send(id, 'clearnet', url, init, platformFetch);
 }
 
 /** Direct request used only by the CLI report's baseline phase, to time the same call without the mixnet. */
 export async function baseline(id: FlowId, url: string, init?: RequestInit): Promise<{ ms: number; status: number }> {
   checkHost(id, url);
   const start = performance.now();
-  const res = await globalThis.fetch(url, init);
+  const res = await platformFetch(url, init);
   await res.arrayBuffer();
   return { ms: Math.round(performance.now() - start), status: res.status };
 }

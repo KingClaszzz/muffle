@@ -13,10 +13,11 @@ export type ReportData = {
   firstRequestMs: number;
   requests: Partial<Record<FlowId, number>>;
   sourceIp: { mixnet: string; exitCountry?: string; direct?: string; exitNode?: ExitNode | null };
-  bypass: { mechanism: string; rows: BypassRow[]; result: 'PASS' | 'FAIL' | 'UNSUPPORTED'; bypasses: string[]; limits: string[] };
+  bypass: { mechanism: string; rows: BypassRow[]; result: 'PASS' | 'FAIL' | 'UNSUPPORTED'; bypasses: string[]; blocked?: string[]; limits: string[] };
   latency: { flow: FlowId; call: string; mixnetMs: number[]; directMs: number[] }[];
   failedSamples?: string[]; // mixnet samples that failed twice; left out of the medians
   txs: { chain: string; hash: string; url: string; note: string }[];
+  mainnet?: { block: string; token: string; symbol: string; decimals: number; totalSupply: string };
 };
 
 export function median(xs: number[]): number | null {
@@ -24,6 +25,13 @@ export function median(xs: number[]): number | null {
   const s = [...xs].sort((a, b) => a - b);
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
+}
+
+/** Nearest-rank percentile: the smallest sample with at least p of the samples at or below it. */
+export function percentile(xs: number[], p: number): number | null {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.max(0, Math.ceil(p * s.length) - 1)];
 }
 
 const sec = (ms: number | null) => (ms === null ? 'n/a' : `${(ms / 1000).toFixed(2)} s`);
@@ -63,16 +71,26 @@ export function renderReport(d: ReportData): string {
   for (const r of d.bypass.rows) out.push(`| ${r.phase} | \`${r.host}\` | ${r.connections} |`);
   out.push('');
   out.push(`Result: **${d.bypass.result}**${d.bypass.bypasses.length ? `, direct connections during the app phase: ${d.bypass.bypasses.map((h) => `\`${h}\``).join(', ')}` : ''}`, '');
+  if (d.bypass.blocked) out.push(`Blocked by the lock during the run: ${d.bypass.blocked.length ? d.bypass.blocked.map((h) => "`" + h + "`").join(', ') : 'nothing; no code tried'}.`, '');
   out.push('Limits:', '');
   for (const l of d.bypass.limits) out.push(`- ${l}`);
   out.push('');
 
-  out.push(`## 4. Latency (median of ${Math.max(0, ...d.latency.map((l) => l.mixnetMs.length))} runs)`, '');
-  out.push(`Tunnel setup: ${sec(d.setupMs)}. First request after setup: ${sec(d.firstRequestMs)}. The medians below are taken after that first request.`, '');
-  out.push('| Flow | Call | Mixnet | Direct | Runs |', '|---|---|---|---|---|');
-  for (const l of d.latency) out.push(`| ${FLOWS.find((f) => f.id === l.flow)?.name} | ${l.call} | ${sec(median(l.mixnetMs))} | ${l.directMs.length ? sec(median(l.directMs)) : 'not measured'} | ${l.mixnetMs.length} |`);
+  out.push(`## 4. Latency (median and p95 of ${Math.max(0, ...d.latency.map((l) => l.mixnetMs.length))} runs)`, '');
+  out.push(`Tunnel setup: ${sec(d.setupMs)}. First request after setup: ${sec(d.firstRequestMs)}. The figures below are taken after that first request. p95 is nearest-rank.`, '');
+  out.push('| Flow | Call | Mixnet median | Mixnet p95 | Direct median | Direct p95 | Runs |', '|---|---|---|---|---|---|---|');
+  for (const l of d.latency) {
+    const direct = l.directMs.length ? `${sec(median(l.directMs))} | ${sec(percentile(l.directMs, 0.95))}` : 'not measured | ';
+    out.push(`| ${FLOWS.find((f) => f.id === l.flow)?.name} | ${l.call} | ${sec(median(l.mixnetMs))} | ${sec(percentile(l.mixnetMs, 0.95))} | ${direct} | ${l.mixnetMs.length} |`);
+  }
   if (d.failedSamples?.length) out.push('', `Failed samples, left out of the medians: ${d.failedSamples.join('; ')}.`);
   out.push('');
+
+  if (d.mainnet) {
+    const m = d.mainnet;
+    out.push('## BSC mainnet, read through the mixnet', '');
+    out.push(`Block ${m.block}. The NYM token contract on BSC, [\`${m.token}\`](https://bscscan.com/token/${m.token}) ([announced by Nym](https://forum.nym.com/t/nym-token-is-now-live-on-binance-smart-chain/1853)), returned symbol ${m.symbol}, ${m.decimals} decimals, total supply ${m.totalSupply}. The wallet itself stays on testnet.`, '');
+  }
 
   if (d.txs.length) {
     out.push('## Transactions sent through the mixnet in this run', '');

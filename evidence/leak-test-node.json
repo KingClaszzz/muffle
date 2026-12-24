@@ -1,0 +1,81 @@
+{
+  "at": "2026-12-23T09:36:00.608Z",
+  "runtime": "Node 22.24.0 (win32)",
+  "bypassCheckSupported": true,
+  "target": "bsc-testnet-rpc.publicnode.com:443",
+  "tunnelMs": 8745,
+  "how": "After the tunnel is up, each path tries the BSC testnet RPC directly (the UDP path asks a public DNS resolver for its name). A path reached the host if it got an answer, or if Node reported a new connection to the host on net.client.socket.",
+  "withLock": [
+    {
+      "path": "fetch",
+      "reached": false,
+      "detail": "blocked by the lock"
+    },
+    {
+      "path": "https.request",
+      "reached": false,
+      "detail": "blocked by the lock"
+    },
+    {
+      "path": "tls.connect",
+      "reached": false,
+      "detail": "blocked by the lock"
+    },
+    {
+      "path": "net.connect",
+      "reached": false,
+      "detail": "blocked by the lock"
+    },
+    {
+      "path": "WebSocket",
+      "reached": false,
+      "detail": "blocked by the lock"
+    },
+    {
+      "path": "UDP (DNS to 8.8.8.8)",
+      "reached": false,
+      "detail": "blocked by the lock"
+    }
+  ],
+  "control": [
+    {
+      "path": "fetch",
+      "reached": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "path": "https.request",
+      "reached": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "path": "tls.connect",
+      "reached": true,
+      "detail": "TLS handshake done"
+    },
+    {
+      "path": "net.connect",
+      "reached": true,
+      "detail": "TCP connected"
+    },
+    {
+      "path": "WebSocket",
+      "reached": true,
+      "detail": "WebSocket open"
+    },
+    {
+      "path": "UDP (DNS to 8.8.8.8)",
+      "reached": true,
+      "detail": "DNS answer"
+    }
+  ],
+  "blockedByLock": [
+    "bsc-testnet-rpc.publicnode.com:443",
+    "bsc-testnet-rpc.publicnode.com:443",
+    "bsc-testnet-rpc.publicnode.com:443",
+    "bsc-testnet-rpc.publicnode.com:443",
+    "bsc-testnet-rpc.publicnode.com:443",
+    "UDP send"
+  ],
+  "result": "PASS"
+}

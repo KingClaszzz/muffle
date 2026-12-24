@@ -2,7 +2,7 @@
 
 Muffle is a wallet for BNB Smart Chain and opBNB that sends every network request through the Nym mixnet. RPC providers, price APIs and anyone watching the network path never learn which IP address a wallet belongs to. The wallet shows the route of each request as it happens and generates the routing report from its own traffic.
 
-Status: design, 16 Dec 2026. Testnet only (BSC testnet 97, opBNB testnet 5611).
+Status: 23 Dec 2026. The wallet runs on testnet only (BSC testnet 97, opBNB testnet 5611). The CLI also reads BSC mainnet in the routing report, and `muffle mainnet-proof` sends one zero-value transfer there with a separate key.
 
 ## 1. What problem this solves
 
@@ -17,11 +17,12 @@ Out of scope, stated plainly: onchain address privacy, MEV protection and swap r
 | Surface | What it is | Why it exists |
 |---|---|---|
 | Web wallet | Static single-page app. Create or import a key, see balances on two chains, send BNB and BEP-20 tokens, see history, watch every request's route live, try to make it leak. | The product a person uses. |
-| `muffle` CLI | Node agent using the same core: `balance`, `send`, `report`. | Runs the same flows headless, and runs the Node bypass check, which only works in Node. |
+| `muffle` CLI | Node agent using the same core: `balance`, `send`, `bridge`, `report`, `leak-test`, `mainnet-proof`, `agent-check`. | Runs the same flows headless, and runs the Node bypass check and socket lock, which only work in Node. |
 | `muffle rpc` | A JSON-RPC endpoint on `127.0.0.1` that forwards every call through the mixnet. | Any existing wallet, script or agent (MetaMask custom network, Foundry, Hardhat, an AI agent's RPC client) gets the same routing without changing its code. |
+| `muffle mcp` | BNB Chain's own MCP server (`@bnb-chain/mcp`, unchanged) on stdio, inside Muffle's process. Its global `fetch` is replaced before it loads: reads go to the read RPC flow, signed transactions to the broadcast RPCs, nym-api calls from the Nym client go to its declared flow, and any other host is refused. | An AI agent in Claude, Cursor or any MCP client gets BNB Chain's 49 tools with every call through the mixnet. `muffle agent-check` drives it the way a client does and writes `evidence/agent-report.md`. |
 | `muffle serve` | Serves the built web wallet from `127.0.0.1`. | Removes the last third-party clearnet flow: run locally, the only direct connections left are Nym's own. |
 
-All four share one core, so the report measures the code the wallet actually runs.
+All five share one core, so the report measures the code the wallet actually runs.
 
 ## 2a. Review after the spikes (what changed and why)
 
@@ -34,7 +35,7 @@ A plain "wallet with mixFetch" is what most entries in this track will build. Th
 5. **Tunnel watch.** An exit can accept the tunnel and then go silent (seen in a browser test on 16 Dec 2026: mix-fetch failed the tunnel 76 s after "ready"). The wallet polls the tunnel state every 3 s; on failure it stops sending at once and offers Reconnect. `muffle rpc` exits with a message instead of forwarding into a dead tunnel.
 6. **Reads and broadcasts go to different providers.** Balance reads use one RPC; a signed transaction is sent to two other RPCs at once. No single provider sees both what the wallet watches and what it sends, and a broadcast survives one provider being down.
 7. **Exit shown, not just claimed.** The echo service's view of the exit IP, and the exit's country from a geo lookup made through the mixnet, appear in the wallet.
-8. **Report reproducible by a judge with one command**: `npm run muffle -- report --runs 5 --baseline`, plus (planned) a GitHub Actions run of the same command on a machine that is not ours.
+8. **Report reproducible by a judge with one command**: `npm run muffle -- report --runs 20 --baseline`. GitHub Actions runs the same command daily and on demand on a machine that is not ours (`.github/workflows/routing-report.yml`), and runs the browser leak test with its control run on every push (`.github/workflows/ci.yml`).
 9. **The visual is the data.** The mixnet view in the wallet animates real requests from the log (one per request, with its real duration), not a looping decoration.
 10. **Only port 443.** viem's default BSC testnet RPC is on port 8545; Nym exits apply a port policy, so every RPC used is an `https://` endpoint on 443.
 
@@ -100,17 +101,20 @@ DNS: mix-fetch resolves host names inside the mixnet (Nym mix-dns docs), so the 
 
 ## 6. Leak prevention and detection
 
-Three layers, because each one alone has holes:
+Eight layers, because each one alone has holes:
 
 1. **Design**: core code can only call `routed()`. A lint rule bans `fetch`, `XMLHttpRequest` and `WebSocket` outside the network module.
 2. **Detection (browser)**: at startup, wrap `window.fetch` and `XMLHttpRequest.prototype.open`. A direct request to any registered host is blocked and logged as a leak in the Routes panel. Per Nym's browser-routing guide, this does not see beacons, EventSource, WebSocket or image and script tags, so layer 3 covers those.
 3. **Enforcement (browser)**: CSP `connect-src 'self' wss://*:9001 https://validator.nymtech.net https://api4.ipify.org; worker-src 'self' blob:`. WebSockets are limited to port 9001, where Nym gateways listen; every routed host is on 443. The RPC, price and echo hosts are not in the list, so the browser refuses any direct connection to them, whatever code tries it.
 4. **Detection (Node CLI)**: subscribe to the `net.client.socket` and `udp.socket` diagnostics channels before the tunnel starts. Any socket opened during the app phase to a host the tunnel did not use is a bypass, and so is any UDP socket, since Muffle makes no UDP requests. Prints PASS or FAIL and exits non-zero on FAIL. Needs Node 22.17 or later (older versions can print PASS for a real bypass).
 5. **Detection (browser, independent)**: the wallet reads `performance.getEntriesByType('resource')`, a record the browser keeps on its own, and lists every origin the page loaded from. If any routed host shows up there, the panel says so. Requests made inside the mixnet worker (the gateway list and the gateway WebSocket) are not in this record. Chrome also records an image or script that CSP refused, with a duration of 0; those are shown as refused, not as a leak.
+6. **Control run (browser)**: `npm run leak-control` runs the wallet's leak test in Chrome twice and reads the result from the DevTools protocol, not from Muffle's code: once as shipped, and once with Chrome told to ignore the CSP. With the CSP, none of the seven paths reached the RPC; with it ignored, all seven did. Without the control, a test that blocks everything could also be a test that never sends anything.
+7. **Enforcement (Node)**: with the tunnel up, a lock on `net.Socket.prototype.connect` and `dgram.Socket.prototype.send` refuses a connection to any host the tunnel did not use during setup (the Nym gateway and nym-api), and every UDP send, before a packet leaves. Loopback stays open for `muffle rpc`. `muffle report`, `muffle rpc`, `muffle mcp` and `mainnet-proof` all run with it.
+8. **Control run (Node)**: `muffle leak-test` tries six ways out of the process (fetch, https.request, tls.connect, net.connect, WebSocket, UDP DNS) with the lock on, then off. A path reached the host if it got an answer or Node reported a new connection to the host. On 23 Dec 2026 none got out with the lock and all six did without it (`evidence/leak-test-node.json`).
 
 Positive proof goes one step further than comparing addresses: the report and the wallet look up the address the echo service saw in nym-api's list of described nodes (`/api/v1/nym-nodes/described`), as Nym's integration guide asks, and name the Nym exit gateway that owns it.
 
-Known limits, copied into the report: the Node check sees new TCP sockets and every UDP socket the process creates (`udp.socket`), but not reused keep-alive sockets, the operating system resolver or worker threads; the browser guard sees fetch and XHR only. CSP is the backstop for the browser.
+Known limits, copied into the report: the Node check sees new TCP sockets and every UDP socket the process creates (`udp.socket`), but not reused keep-alive sockets, the operating system resolver or worker threads; the browser guard sees fetch and XHR only. CSP is the backstop for the browser, and the socket lock for Node; neither can stop a native addon that opens its own sockets.
 
 ## 7. Latency
 
@@ -144,7 +148,7 @@ What the design does about it:
 
 - Created in the browser with viem, or imported (private key or 12-word phrase).
 - Stored encrypted: AES-GCM with a key derived from the user's password (PBKDF2, 600k iterations, WebCrypto). Never sent anywhere.
-- Testnet only. The app refuses mainnet chain ids, and the UI says so.
+- Testnet only in the app. It refuses mainnet chain ids, and the UI says so. `muffle mainnet-proof` reads a separate key, `MUFFLE_MAINNET_KEY`, and only sends a zero-value transfer to that key's own address.
 - Export shows the key once, after the password.
 
 ## 9. Threat model
@@ -165,7 +169,9 @@ Things Muffle does not claim: hiding that the user runs Nym, protecting against 
 - Two chains, BSC testnet and opBNB testnet, switchable, each with its own routed RPC flow and latency numbers.
 - Native BNB and BEP-20 transfers, signed locally, broadcast through the mixnet.
 - Multicall3 for balances; token transfer logs for history.
-- Possible later: opBNB bridge deposit from BSC testnet, routed.
+- opBNB bridge deposit from BSC testnet through the L1StandardBridge, routed.
+- BNB Chain's MCP server (`@bnb-chain/mcp`) run unchanged through the mixnet by `muffle mcp`, testnet transactions and BSC mainnet reads.
+- BSC mainnet reads of the NYM token contract in the routing report.
 
 ## 11. Routing report
 

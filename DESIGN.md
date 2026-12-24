@@ -401,13 +401,14 @@ The cabinet's screen: requests fly down a 3D lane through five gates.
 
 Motion explains where something came from or confirms that something changed. Every curve is the ease-out token, cubic-bezier(0.23, 1, 0.32, 1). Only `transform`, `translate`, `opacity` and `clip-path` move.
 
-- **Headline:** on load the hero headline comes in word by word (560ms each, 70ms apart), then the sentence and the actions. Once per visit.
-- **Parallax:** while the hero scrolls away, the lane drifts down 22svh, so it moves slower than the text over it. Scroll-driven, so it costs no script.
-- **Rows and panels:** flow table rows rise 16px as each reaches the screen; landing proof panels tip up from the floor (`rise`). Driven by the scroll position, so the stagger comes from the layout, not from timers.
+- **Headline:** on load each word of the hero headline stands up from the floor, hinged on its baseline (rotateX from -80°, 560ms each, 70ms apart), then the sentence and the actions rise in. Once per visit.
+- **Parallax:** while the hero scrolls away, the lane drifts down 22svh and tips back 14°, so it moves slower than the text over it and recedes like a cabinet screen. Scroll-driven, so it costs no script.
+- **Rows and panels:** flow table rows rise 16px as each reaches the screen; landing proof panels tip up from the floor (`rise`). The two records beside the code swing in on their outer edge instead (`swing`, rotateY from -16°). Driven by the scroll position, so the stagger comes from the layout, not from timers.
+- **Split-flap verdicts:** in the leak, "who sees your IP" and score tables, each verdict or figure flips down into place (rotateX from -90°) as its row scrolls up, one column after the next, like a departures board. Scroll-driven.
 - **Print:** the net.ts excerpt is revealed top to bottom in twenty hard steps, like a terminal printing. The timeline is named on the `<pre>`, because the `<pre>` scrolls sideways.
 - **Magnetic actions:** the landing's two calls to action follow a fine pointer by at most 3px across and 2px down, through `translate`, so the 2px press still works. Only those buttons; wallet controls never move.
 - **Wallet entrance:** panels come in 12px from below, 60ms apart, when the wallet opens. A balance that changed ticks down 4px in green and settles to white. A new request row slides in 6px from above.
-- **Reduced motion:** entrances become plain fades; parallax, print, rows, tilt and magnetic movement are off.
+- **Reduced motion:** entrances become plain fades; parallax, print, rows, flaps, swing, tilt and magnetic movement are off.
 
 Rejected on purpose: animated gradients, liquid page transitions, morphing blobs and floating objects. They break the Flat Cabinet Rule.
 

@@ -1,32 +1,33 @@
 {
   "runtime": "Node 22.24.0 (win32)",
   "mixFetch": "3.1.2",
-  "at": "2026-12-16T09:51:07.373Z",
-  "setupMs": 36756,
-  "firstRequestMs": 12342,
+  "at": "2026-12-23T09:53:16.567Z",
+  "setupMs": 7695,
+  "firstRequestMs": 10557,
   "requests": {
-    "echo": 6,
+    "echo": 21,
     "geo": 1,
     "nym-topology": 1,
-    "bsc-read": 13,
-    "opbnb-read": 12,
-    "price": 5,
+    "bsc-read": 43,
+    "opbnb-read": 27,
+    "bsc-mainnet-read": 24,
+    "price": 20,
     "bsc-send": 4,
     "opbnb-send": 2,
     "echo-direct": 1
   },
   "sourceIp": {
-    "mixnet": "128.127.180.238",
-    "exitCountry": "BE",
+    "mixnet": "185.99.2.145",
+    "exitCountry": "BA",
     "exitNode": {
-      "nodeId": 2769,
-      "hostname": "stake-07.turquoiselab.io",
+      "nodeId": 3091,
+      "hostname": "nym-exit.bosnia.nymtech.net.ar",
       "exitIpr": true
     },
     "direct": "203.0.113.7"
   },
   "bypass": {
-    "mechanism": "Node `diagnostics_channel`, channels `net.client.socket` and `udp.socket`, subscribed before the tunnel starts. Hosts seen in the setup phase are the tunnel; any other host in the app phase is a bypass.",
+    "mechanism": "Node `diagnostics_channel`, channels `net.client.socket` and `udp.socket`, subscribed before the tunnel starts. Hosts seen in the setup phase are the tunnel; any other host in the app phase is a bypass. The same rule is enforced: in the app phase a connect to any other host, or a UDP send, is refused before it leaves (`muffle leak-test` checks this with a control run).",
     "rows": [
       {
         "phase": "setup",
@@ -35,7 +36,7 @@
       },
       {
         "phase": "setup",
-        "host": "nym-exit.ua19.bhsysmx.st:9001",
+        "host": "nym-exit.sweden.turquoiselab.io:9001",
         "connections": 2
       },
       {
@@ -51,6 +52,11 @@
       {
         "phase": "baseline",
         "host": "opbnb-testnet.publicnode.com:443",
+        "connections": 1
+      },
+      {
+        "phase": "baseline",
+        "host": "bsc-dataseed.bnbchain.org:443",
         "connections": 1
       },
       {
@@ -71,11 +77,12 @@
     ],
     "result": "PASS",
     "bypasses": [],
+    "blocked": [],
     "limits": [
       "Sees new TCP connections only. A reused keep-alive socket opened earlier is not seen again.",
       "Sees every UDP socket this process creates (`udp.socket`), but not the operating system resolver, which runs outside the process. Muffle resolves names inside the mixnet.",
       "Covers this process only, not worker threads or child processes. Muffle starts none.",
-      "Detects but does not block. The browser build blocks through CSP instead."
+      "The lock blocks a connect to a host the tunnel did not use and any UDP send, once the tunnel is up. It cannot stop a native addon that opens its own sockets."
     ]
   },
   "latency": [
@@ -83,29 +90,74 @@
       "flow": "bsc-read",
       "call": "eth_blockNumber",
       "mixnetMs": [
-        14496,
-        835,
-        927,
-        1389,
-        1277
+        14777,
+        582,
+        861,
+        715,
+        551,
+        785,
+        1426,
+        843,
+        797,
+        858,
+        862,
+        753,
+        2284,
+        732,
+        620,
+        747,
+        761,
+        817,
+        662,
+        2333
       ],
       "directMs": [
-        330,
-        210,
-        295,
-        201,
-        294
+        350,
+        212,
+        214,
+        193,
+        192,
+        203,
+        194,
+        195,
+        194,
+        209,
+        198,
+        199,
+        192,
+        229,
+        196,
+        228,
+        198,
+        205,
+        203,
+        185
       ]
     },
     {
       "flow": "bsc-read",
       "call": "balances (Multicall3 eth_call)",
       "mixnetMs": [
-        758,
-        1103,
-        949,
-        2000,
-        2394
+        523,
+        1061,
+        759,
+        683,
+        679,
+        1024,
+        962,
+        3124,
+        698,
+        1105,
+        2508,
+        721,
+        925,
+        878,
+        846,
+        909,
+        919,
+        1350,
+        2096,
+        962
       ],
       "directMs": []
     },
@@ -113,61 +165,199 @@
       "flow": "opbnb-read",
       "call": "eth_blockNumber",
       "mixnetMs": [
-        9954,
-        1469,
-        514,
-        1501,
-        640
+        8501,
+        995,
+        1393,
+        1031,
+        904,
+        693,
+        696,
+        854,
+        669,
+        947,
+        911,
+        603,
+        720,
+        888,
+        795,
+        952,
+        887,
+        619,
+        820,
+        982
       ],
       "directMs": [
-        666,
-        559,
-        559,
-        215,
-        254
+        597,
+        557,
+        520,
+        210,
+        531,
+        520,
+        529,
+        234,
+        205,
+        208,
+        205,
+        520,
+        249,
+        217,
+        224,
+        558,
+        204,
+        213,
+        189,
+        203
+      ]
+    },
+    {
+      "flow": "bsc-mainnet-read",
+      "call": "eth_blockNumber",
+      "mixnetMs": [
+        6654,
+        628,
+        654,
+        1711,
+        697,
+        907,
+        2217,
+        765,
+        1052,
+        693,
+        1103,
+        829,
+        587,
+        601,
+        583,
+        720,
+        921,
+        692,
+        698,
+        793
+      ],
+      "directMs": [
+        448,
+        102,
+        133,
+        136,
+        141,
+        109,
+        121,
+        99,
+        144,
+        138,
+        152,
+        122,
+        124,
+        136,
+        144,
+        150,
+        108,
+        95,
+        104,
+        116
       ]
     },
     {
       "flow": "price",
       "call": "GET ticker/price",
       "mixnetMs": [
-        13917,
-        842,
-        858,
-        821,
-        794
+        7574,
+        1027,
+        1074,
+        889,
+        984,
+        895,
+        941,
+        970,
+        1001,
+        874,
+        920,
+        1083,
+        1161,
+        1048,
+        1046,
+        864,
+        1025,
+        882,
+        1058,
+        857
       ],
       "directMs": [
-        519,
-        151,
-        113,
-        110,
-        109
+        439,
+        100,
+        90,
+        95,
+        87,
+        89,
+        98,
+        95,
+        106,
+        107,
+        109,
+        105,
+        101,
+        122,
+        88,
+        98,
+        94,
+        88,
+        96,
+        95
       ]
     },
     {
       "flow": "echo",
       "call": "GET ip",
       "mixnetMs": [
-        518,
-        545,
-        783,
-        1509,
-        1045
+        1186,
+        906,
+        795,
+        601,
+        808,
+        891,
+        1148,
+        1534,
+        987,
+        1017,
+        886,
+        890,
+        654,
+        903,
+        1026,
+        2136,
+        920,
+        1099,
+        2542,
+        937
       ],
       "directMs": [
-        399,
-        269,
-        285,
-        344,
-        276
+        345,
+        787,
+        265,
+        782,
+        276,
+        259,
+        301,
+        281,
+        283,
+        279,
+        275,
+        296,
+        789,
+        280,
+        277,
+        281,
+        271,
+        286,
+        260,
+        278
       ]
     },
     {
       "flow": "bsc-send",
       "call": "eth_sendRawTransaction (sign + prepare + broadcast)",
       "mixnetMs": [
-        3778
+        1749
       ],
       "directMs": []
     },
@@ -175,7 +365,7 @@
       "flow": "opbnb-send",
       "call": "eth_sendRawTransaction (sign + prepare + broadcast)",
       "mixnetMs": [
-        1862
+        1919
       ],
       "directMs": []
     }
@@ -184,15 +374,22 @@
   "txs": [
     {
       "chain": "BSC testnet",
-      "hash": "0x0fd0433c0a291f4dc54b126689027c161fb4ad18ebe11ee2e6f09945d417ecb7",
-      "url": "https://testnet.bscscan.com/tx/0x0fd0433c0a291f4dc54b126689027c161fb4ad18ebe11ee2e6f09945d417ecb7",
-      "note": "success, block 148789848, confirmed 3.5 s after broadcast"
+      "hash": "0x5b7e30d0786a63a94fc62184b8143860aa934aff81e04baab4a6ff173649b658",
+      "url": "https://testnet.bscscan.com/tx/0x5b7e30d0786a63a94fc62184b8143860aa934aff81e04baab4a6ff173649b658",
+      "note": "success, block 150131089, confirmed 0.9 s after broadcast"
     },
     {
       "chain": "opBNB testnet",
-      "hash": "0x060238fdf3716d61f1f36eb56555051180b5de5de4305ccb8e1321ff9ffc9add",
-      "url": "https://testnet.opbnbscan.com/tx/0x060238fdf3716d61f1f36eb56555051180b5de5de4305ccb8e1321ff9ffc9add",
-      "note": "success, block 234421321, confirmed 4.2 s after broadcast"
+      "hash": "0xd32bdd8b7d3259e05d66a57ca5a8435ec5489ff785dc4683038eb07b53fb7db9",
+      "url": "https://testnet.opbnbscan.com/tx/0xd32bdd8b7d3259e05d66a57ca5a8435ec5489ff785dc4683038eb07b53fb7db9",
+      "note": "success, block 236840973, confirmed 3.6 s after broadcast"
     }
-  ]
+  ],
+  "mainnet": {
+    "block": "141003962",
+    "token": "0x31d0e332ccef98b583e40e0cefbb7502c9a6b3f8",
+    "symbol": "NYM",
+    "decimals": 6,
+    "totalSupply": "2411880.800771"
+  }
 }
