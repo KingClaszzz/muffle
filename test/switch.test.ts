@@ -3,13 +3,14 @@ import { unseal } from '../src/core/keystore';
 import { routed } from '../src/core/net';
 import type { SendExit } from '../src/core/sendexit';
 import { SILENT_MS, SLOW_MS, switchExit } from '../src/core/switchexit';
-import { startTunnel, stopTunnel, tunnelState } from '../src/core/tunnel';
+import { OPEN_MS, openTunnel, startTunnel, stopTunnel, tunnelState } from '../src/core/tunnel';
 
 const nym = vi.hoisted(() => ({
   setupMixTunnel: vi.fn(),
   disconnectMixTunnel: vi.fn(async () => {}),
   getTunnelState: vi.fn(async (): Promise<unknown> => ({ state: 'ready' })),
   mixFetch: vi.fn(async () => new Response('first')),
+  newClient: vi.fn(),
 }));
 vi.mock('../src/core/nym', () => nym);
 
@@ -78,18 +79,17 @@ it('an exit that stops answering in the middle of a session is replaced, and the
   expect(await reply).toBe('second');
 });
 
-it('a server that is down makes the wallet change exits a few times, not forever', async () => {
-  const down = () => ({ ...other(), fetch: vi.fn(async (url: string) => (url === ECHO ? new Response('ok') : Promise.reject(new Error('down')))) }) as unknown as SendExit;
-  const find = vi.fn(async () => down());
+it('exits that keep dying after one reply are replaced five times, not forever', async () => {
+  const once = () => vi.fn().mockResolvedValueOnce(new Response('ok')).mockRejectedValue(new Error('dead'));
+  const find = vi.fn(async () => ({ ...other(), fetch: once() }) as unknown as SendExit);
   off = switchExit(find);
   await startTunnel();
-  nym.mixFetch.mockRejectedValue(new Error('down'));
-  for (let i = 0; i < 40; i++) {
-    await routed('geo', 'https://api.country.is/').catch(() => {});
+  nym.mixFetch.mockReset().mockResolvedValueOnce(new Response('ok')).mockRejectedValue(new Error('dead'));
+  for (let i = 0; i < 100; i++) {
+    await ask().catch(() => {});
     await vi.advanceTimersByTimeAsync(SILENT_MS / 2);
-    if (find.mock.calls.length) await ask();
   }
-  expect(find.mock.calls.length).toBeLessThan(8);
+  expect(find).toHaveBeenCalledTimes(5);
   nym.mixFetch.mockReset().mockImplementation(async () => new Response('first'));
 });
 
@@ -103,7 +103,7 @@ it('says so once when no exit can be reached at all, and sends nothing direct', 
   await startTunnel().catch(() => {});
   await vi.advanceTimersByTimeAsync(SLOW_MS * 4);
   expect(tunnelState()).toEqual({ state: 'failed', error: 'no route', final: true });
-  expect(find).toHaveBeenCalledTimes(2);
+  expect(find).toHaveBeenCalledTimes(3); // the last one after a pause
   expect(direct).not.toHaveBeenCalled();
 });
 
@@ -125,6 +125,19 @@ it('a broadcast never leaves from the exit the reads moved to, or from the one t
   expect(asked).toEqual(['9.9.9.1', '9.9.9.2', '9.9.9.3']);
   await tunnel.stopTunnel();
   vi.doUnmock('../src/core/services');
+});
+
+it('a second tunnel that hangs is given up on, and closed if it comes up late', async () => {
+  let up = () => {};
+  const client = { setupMixTunnel: () => new Promise<void>((r) => (up = r)), disconnectMixTunnel: vi.fn(async () => {}) };
+  nym.newClient.mockResolvedValue(client);
+  const opening = expect(openTunnel()).rejects.toThrow('did not come up');
+  await vi.advanceTimersByTimeAsync(OPEN_MS + 10);
+  await opening;
+  expect(client.disconnectMixTunnel).not.toHaveBeenCalled();
+  up();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(client.disconnectMixTunnel).toHaveBeenCalledTimes(1);
 });
 
 it('a damaged saved wallet is called damaged, not a wrong password', async () => {

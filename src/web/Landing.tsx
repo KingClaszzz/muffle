@@ -94,6 +94,12 @@ const PARTS = [
 ];
 
 export function Landing() {
+  // The browser looks for the #section before React has drawn it, so go there once it exists and the fonts have settled.
+  useEffect(() => {
+    const id = location.hash.slice(1);
+    if (id) void document.fonts.ready.then(() => document.getElementById(id)?.scrollIntoView({ behavior: 'instant' }));
+  }, []);
+
   // A card under a fine pointer stands a few pixels off the page and shows its side: always some of the bottom, and the
   // left or right one, whichever is away from the pointer. It never turns. Nothing on touch or with reduced motion.
   useEffect(() => {

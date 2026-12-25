@@ -10,7 +10,7 @@ import { bnbUsd, exitCountry, exitNode, type ExitNode } from '../core/services';
 import { broadcasts, prepareSendExit, readExit } from '../core/sendexit';
 import { SILENT_MS, SLOW_MS, switchExit } from '../core/switchexit';
 import { onTunnel, startTunnel, stopTunnel, tunnelState, type TunnelState } from '../core/tunnel';
-import { balances, mintTest, receipt, send, tokenTransfers, warmSend, type Balance, type Step, type Transfer } from '../core/wallet';
+import { amountError, balances, mintTest, receipt, send, tokenTransfers, warmSend, type Balance, type Step, type Transfer } from '../core/wallet';
 import { MTT, nymNode, seconds, short } from './data';
 import type { Lane } from './lane';
 import { watchLedger, type LedgerRow } from './ledger';
@@ -71,23 +71,28 @@ function useEvents() {
   return list;
 }
 
+function loadHistory(key: string): HistoryItem[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
 function useHistory(address: Address) {
   const key = `muffle.history.${address.toLowerCase()}`;
-  const [items, setItems] = useState<HistoryItem[]>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
-      return Array.isArray(saved) ? saved : [];
-    } catch {
-      return [];
-    }
-  });
+  const [items, setItems] = useState(() => loadHistory(key));
   const record = useCallback(
-    (h: HistoryItem) =>
-      setItems((list) => {
-        const next = [h, ...list.filter((x) => x.hash !== h.hash)].slice(0, 50);
+    (h: HistoryItem) => {
+      // From storage, not from state: another tab may have added to it, and this one may have been locked meanwhile.
+      const list = loadHistory(key);
+      const next = list.some((x) => x.hash === h.hash) ? list.map((x) => (x.hash === h.hash ? h : x)) : [h, ...list].slice(0, 50);
+      try {
         localStorage.setItem(key, JSON.stringify(next));
-        return next;
-      }),
+      } catch {} // full or blocked storage must not make a sent transaction look failed
+      setItems(next);
+    },
     [key],
   );
   return [items, record] as const;
@@ -666,6 +671,14 @@ function Account({ account, ready, failed }: { account: LocalAccount; ready: boo
     return () => clearInterval(t);
   }, [warm]);
 
+  // A page closed before the receipt came leaves "pending" behind. Ask the chain about those once.
+  const unsettled = useRef(history.filter((h) => h.status === 'pending'));
+  useEffect(() => {
+    if (!ready) return;
+    for (const h of unsettled.current.splice(0))
+      receipt(h.chain, h.hash).then((rc) => record({ ...h, status: rc.status === 'success' ? 'success' : 'reverted' }), () => {});
+  }, [ready, record]);
+
   const tx = useTx(record, refresh);
   const can = ready && !tx.busy;
 
@@ -775,13 +788,6 @@ function Account({ account, ready, failed }: { account: LocalAccount; ready: boo
 }
 
 type Start = ReturnType<typeof useTx>['start'];
-
-function amountError(amount: string, have?: Balance): string | null {
-  if (!amount) return null;
-  if (!/^\d*\.?\d+$/.test(amount) || Number(amount) <= 0) return 'Enter an amount above zero.';
-  if (have && Number(amount) > Number(have.formatted)) return 'That is more than this wallet holds.';
-  return null;
-}
 
 function SendForm({
   account,
@@ -993,7 +999,7 @@ function History({ account, items }: { account: LocalAccount; items: HistoryItem
               <span>
                 {h.what}
                 <span className={`small ${h.status === 'success' ? 'c-green' : h.status === 'reverted' ? 'c-danger' : 'muted'}`}>
-                  , {h.status === 'success' ? 'confirmed' : h.status}
+                  , {h.status === 'success' ? 'confirmed' : h.status === 'pending' && Date.now() - h.at > 600_000 ? 'sent, receipt not seen' : h.status}
                 </span>
               </span>
               <a className="mono" href={`${CHAINS[h.chain].explorer}/tx/${h.hash}`} target="_blank" rel="noreferrer">

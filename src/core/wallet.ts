@@ -62,6 +62,18 @@ export async function tokenInfo(chain: ChainKey, address: Address): Promise<Toke
   return { chain, address, symbol, decimals };
 }
 
+/** Why an amount cannot be sent, or null. Compared in wei, the way it will be signed, not as rounded decimals. */
+export function amountError(amount: string, have?: Balance): string | null {
+  if (!amount) return null;
+  if (!/^\d*\.?\d+$/.test(amount)) return 'Use digits and a dot, like 0.001.';
+  const decimals = have?.decimals ?? 18;
+  if ((amount.split('.')[1]?.length ?? 0) > decimals) return `Use at most ${decimals} digits after the dot.`;
+  const raw = parseUnits(amount, decimals);
+  if (raw === 0n) return 'Enter an amount above zero.';
+  if (have && raw > have.raw) return 'That is more than this wallet holds.';
+  return null;
+}
+
 export type Step = 'prepare' | 'sign' | 'broadcast';
 export type Call = { to: Address; data?: Hex; value?: bigint };
 
@@ -72,7 +84,13 @@ export type Call = { to: Address; data?: Hex; value?: bigint };
  */
 export async function write(chain: ChainKey, account: LocalAccount, call: Call, onStep?: (s: Step) => void): Promise<Hex> {
   onStep?.('prepare');
-  const prepared = await reader(chain).prepareTransactionRequest({ account, chain: CHAINS[chain].chain, ...call });
+  // Asked in the same batch, so it costs no extra trip. The RPC fills in a transaction the wallet cannot pay for without a
+  // word, and the refusal would only come from the broadcast, after a new exit was opened and used.
+  const [prepared, have] = await Promise.all([
+    reader(chain).prepareTransactionRequest({ account, chain: CHAINS[chain].chain, ...call }),
+    reader(chain).getBalance({ address: account.address }),
+  ]);
+  if (have < (call.value ?? 0n) + prepared.gas * (prepared.maxFeePerGas ?? prepared.gasPrice ?? 0n)) throw new Error('insufficient funds for gas and value');
   onStep?.('sign');
   const raw = await account.signTransaction(prepared as Parameters<LocalAccount['signTransaction']>[0]);
   onStep?.('broadcast');
@@ -100,27 +118,23 @@ export const broadcast = (chain: ChainKey, raw: Hex): Promise<Hex> => broadcastT
 
 export async function broadcastTo(flow: FlowId, urls: string[], raw: Hex): Promise<Hex> {
   const exit = await takeSendExit();
+  const readIp = await readExit(); // asked before anything is sent: a failure here must not make a sent transaction look failed
   const hash = keccak256(raw);
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_sendRawTransaction', params: [raw] });
-  const results = await Promise.allSettled(
-    urls.map(async (url) => {
-      const res = await routed(flow, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, exit);
-      const j = (await res.json()) as { result?: string; error?: { message?: string } };
-      if (j.error) {
-        // A second provider that already has the transaction from the first is not a failure.
-        if (/already known|already imported/i.test(j.error.message ?? '')) return hash;
-        throw new Error(j.error.message ?? 'broadcast failed');
-      }
-      return j.result as Hex;
-    }),
-  );
-  exit.close();
-  if (results.some((r) => r.status === 'fulfilled')) {
-    broadcasts.push({ hash, flow, readExit: await readExit(), sendExit: exit.ip, setupMs: exit.setupMs, at: Date.now() });
-    return hash;
+  const sent = urls.map(async (url) => {
+    const res = await routed(flow, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, exit);
+    const j = (await res.json()) as { error?: { message?: string } };
+    // A second provider that already has the transaction from the first is not a failure.
+    if (j.error && !/already known|already imported/i.test(j.error.message ?? '')) throw new Error(j.error.message ?? 'broadcast failed');
+  });
+  Promise.allSettled(sent).then(() => exit.close());
+  try {
+    await Promise.any(sent); // one provider is enough, so a slow or dead one holds nobody up
+  } catch (err) {
+    throw (err as AggregateError).errors[0];
   }
-  const first = results[0] as PromiseRejectedResult;
-  throw first.reason instanceof Error ? first.reason : new Error(String(first.reason));
+  broadcasts.push({ hash, flow, readExit: readIp, sendExit: exit.ip, setupMs: exit.setupMs, at: Date.now() });
+  return hash;
 }
 
 /**

@@ -2,7 +2,7 @@ import net from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BlockedConnection, watchSockets } from '../src/cli/bypass';
 import { routed, setMixFetch } from '../src/core/net';
-import { ANSWER_MS, findExit } from '../src/core/sendexit';
+import { ANSWER_MS, findExit, LATE_MS } from '../src/core/sendexit';
 import { matchGateways } from '../src/core/services';
 import { SILENT_MS, switchExit } from '../src/core/switchexit';
 import { stopTunnel, tunnelState, useAsMain, type SideTunnel } from '../src/core/tunnel';
@@ -27,6 +27,19 @@ describe('the exit of a broadcast', () => {
     await vi.advanceTimersByTimeAsync(ANSWER_MS + 10);
     vi.useRealTimers();
     expect((await got).ip).toBe('3.3.3.3');
+    expect(opened.map((t) => t.close.mock.calls.length)).toEqual([1, 0]);
+  });
+
+  it('opens the next one next to an exit that is slow to come up, and closes the one that is not used', async () => {
+    vi.useFakeTimers();
+    const opened = [tunnel(), tunnel()];
+    let i = 0;
+    const open = () => (i++ === 0 ? new Promise<SideTunnel>((r) => setTimeout(() => r(opened[0]), LATE_MS + 5_000)) : Promise.resolve(opened[1]));
+    const got = findExit({ open, ip: async (t) => (t === opened[0] ? '2.2.2.2' : '3.3.3.3'), readIp: async () => '1.1.1.1', used: new Set() });
+    await vi.advanceTimersByTimeAsync(LATE_MS + 10);
+    expect((await got).ip).toBe('3.3.3.3');
+    await vi.advanceTimersByTimeAsync(10_000);
+    vi.useRealTimers();
     expect(opened.map((t) => t.close.mock.calls.length)).toEqual([1, 0]);
   });
 

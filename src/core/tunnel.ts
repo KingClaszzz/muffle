@@ -36,12 +36,14 @@ function randomId() {
 // Some exits (IP packet routers) do not answer the handshake; the client rotates to the next one. The library's default
 // gave up after five in our browser test on 16 Dec 2026, so allow more. mix-fetch allows one setupMixTunnel per WASM
 // instance, so every further tunnel comes from openTunnel() below, which loads another instance.
+// The client waits this long twice per exit, once for each version of the protocol, so a dead exit costs 16 s. Of 30 exits
+// that did answer in our runs, 28 took under 8 s.
 //
 // Names are looked up inside the tunnel. The library asks 9.9.9.9 first, but on 25 Dec 2026 that resolver had no answer
 // for the BSC testnet read RPC, so every first balance read lost 5 to 8 s before the next one was tried. Ask it last.
 const SETUP = {
   iprMaxAttempts: 10,
-  iprAttemptTimeoutMs: 15_000,
+  iprAttemptTimeoutMs: 8_000,
   dohEndpoints: ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query', 'https://9.9.9.9/dns-query'],
 };
 
@@ -109,12 +111,28 @@ export function useAsMain(t: SideTunnel) {
 export const reconnecting = (lost: string) => set({ state: 'starting', since: Date.now(), lost });
 export const giveUp = (error: string) => set({ state: 'failed', error, final: true });
 
+/** Fail when the answer takes longer than this. The work itself goes on, so the caller cleans up after it. */
+export function inTime<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => (t = setTimeout(() => reject(new Error(what)), ms)));
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+}
+
+/** Setup can hang for minutes inside the library, and whoever asked for this tunnel would hang with it. */
+export const OPEN_MS = 45_000;
+
 /** A second tunnel next to the main one, with its own identity and so its own exit. */
 export async function openTunnel(): Promise<SideTunnel> {
   mod ??= await import('./nym');
   const t0 = Date.now();
   const client = await mod.newClient();
-  await client.setupMixTunnel({ clientId: randomId(), ...SETUP });
+  const setup = client.setupMixTunnel({ clientId: randomId(), ...SETUP });
+  try {
+    await inTime(setup, OPEN_MS, 'the tunnel did not come up');
+  } catch (err) {
+    setup.then(() => client.disconnectMixTunnel()).catch(() => {}); // close it if it still comes up later
+    throw err;
+  }
   return wrap(client, Date.now() - t0);
 }
 

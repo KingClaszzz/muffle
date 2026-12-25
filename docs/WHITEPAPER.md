@@ -185,32 +185,28 @@ The wallet uses viem for everything on chain. Its HTTP transport accepts a custo
 
 ### 5.4 Reads and broadcasts on different providers
 
-Reads (balances, nonce, gas, receipts, logs) use one provider. Signed transactions go to a different set of providers, all at once ([`src/core/wallet.ts`](../src/core/wallet.ts#L99-L124)):
+Reads (balances, nonce, gas, receipts, logs) use one provider. Signed transactions go to a different set of providers, all at once ([`src/core/wallet.ts`](../src/core/wallet.ts#L119-L138)):
 
 ```ts
 export async function broadcastTo(flow: FlowId, urls: string[], raw: Hex): Promise<Hex> {
   const exit = await takeSendExit();
+  const readIp = await readExit(); // asked before anything is sent: a failure here must not make a sent transaction look failed
   const hash = keccak256(raw);
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_sendRawTransaction', params: [raw] });
-  const results = await Promise.allSettled(
-    urls.map(async (url) => {
-      const res = await routed(flow, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, exit);
-      const j = (await res.json()) as { result?: string; error?: { message?: string } };
-      if (j.error) {
-        // A second provider that already has the transaction from the first is not a failure.
-        if (/already known|already imported/i.test(j.error.message ?? '')) return hash;
-        throw new Error(j.error.message ?? 'broadcast failed');
-      }
-      return j.result as Hex;
-    }),
-  );
-  exit.close();
-  if (results.some((r) => r.status === 'fulfilled')) {
-    broadcasts.push({ hash, flow, readExit: await readExit(), sendExit: exit.ip, setupMs: exit.setupMs, at: Date.now() });
-    return hash;
+  const sent = urls.map(async (url) => {
+    const res = await routed(flow, url, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, exit);
+    const j = (await res.json()) as { error?: { message?: string } };
+    // A second provider that already has the transaction from the first is not a failure.
+    if (j.error && !/already known|already imported/i.test(j.error.message ?? '')) throw new Error(j.error.message ?? 'broadcast failed');
+  });
+  Promise.allSettled(sent).then(() => exit.close());
+  try {
+    await Promise.any(sent); // one provider is enough, so a slow or dead one holds nobody up
+  } catch (err) {
+    throw (err as AggregateError).errors[0];
   }
-  const first = results[0] as PromiseRejectedResult;
-  throw first.reason instanceof Error ? first.reason : new Error(String(first.reason));
+  broadcasts.push({ hash, flow, readExit: readIp, sendExit: exit.ip, setupMs: exit.setupMs, at: Date.now() });
+  return hash;
 }
 ```
 
@@ -224,7 +220,7 @@ Two providers are not enough if both see the same exit address at about the same
 
 mix-fetch allows one tunnel per WebAssembly instance, and does not say how to rotate. Muffle loads the client module a second time under a URL with a new fragment ([`src/core/nym.ts`](../src/core/nym.ts)). Both browsers and Node treat that as a separate module with its own WebAssembly memory, so a second tunnel runs next to the first with its own random client identity. In a browser the file must come from the cache: if the page host were asked for it again, that host would see the user's own address at the moment of every transaction. An early version did exactly that. The built files are now served with an immutable cache header, and in a check with Chrome on 24 December 2026, opening a broadcast tunnel and sending made no request to the page host.
 
-For each broadcast Muffle opens such a tunnel, asks the echo service through both which address it comes out at, and accepts it only if neither the reads nor an earlier broadcast in the session used that address. Each candidate gets 20 seconds to answer, and it tries three. If none qualifies, it sends nothing and says so. The signed transaction goes out through the new tunnel, which is then closed ([`src/core/sendexit.ts`](../src/core/sendexit.ts)):
+For each broadcast Muffle opens such a tunnel, asks the echo service through both which address it comes out at, and accepts it only if neither the reads nor an earlier broadcast in the session used that address. Each candidate gets 20 seconds to answer, and it tries three. When one is not ready after 25 seconds, the next opens next to it and the first to answer is used. If none qualifies, it sends nothing and says so. The signed transaction goes out through the new tunnel, which is then closed ([`src/core/sendexit.ts`](../src/core/sendexit.ts)):
 
 ```ts
       const opening = d.open().then((x) => (t = x));
@@ -247,9 +243,9 @@ This removes one link, not all of them. The broadcast provider cannot tie the tr
 
 ### 5.6 Leaving a slow or silent exit
 
-Some exits complete the handshake and then return nothing. In our browser tests on 24 December 2026 this happened at least twice, and the wallet sat there until the user pressed New exit. Now the wallet acts in three cases: the first tunnel is not up after 12 seconds, a request has waited 10 seconds while no reply of any kind came back, or the Nym client reports that the tunnel failed. It opens two tunnels next to the old one ([`src/core/switchexit.ts`](../src/core/switchexit.ts)). The first to return a block number from the BSC read RPC wins: the reads move to it, the requests still waiting are sent again through it, and the other tunnels are closed. If the first exit wakes up in the meantime, it is kept. An exit that did work is replaced at most five times per page, so a server that is down cannot make the wallet hop forever. Nothing goes direct at any point.
+Some exits complete the handshake and then return nothing. In our browser tests on 24 December 2026 this happened at least twice, and the wallet sat there until the user pressed New exit. Now the wallet acts in three cases: the first tunnel is not up after 20 seconds, a request has waited 20 seconds while no reply of any kind came back, or the Nym client reports that the tunnel failed. It opens another tunnel ([`src/core/switchexit.ts`](../src/core/switchexit.ts)), or two at once when the old one is already dead or the first replacement did not answer. We tried shorter limits first, but every tunnel sends cover traffic, so opening extras too early slowed down healthy exits. The first to return a block number from the BSC read RPC wins: the reads move to it, the requests still waiting are sent again through it, and the other tunnels are closed. If the first exit wakes up in the meantime, it is kept. An exit that did work is replaced at most five times per page, so a server that is down cannot make the wallet hop forever. Nothing goes direct at any point.
 
-We tested this in Chrome on 25 December 2026 with a relay between the browser and the Nym gateways. After the balances were in, the relay went dead without closing its connections. The wallet was on a new exit 29 seconds later and read the BSC balance 3 seconds after that, without a reload and without a new unlock. Only the web wallet does this; the command line tools keep the exit they start with.
+We tested this in Chrome on 25 December 2026 with a relay between the browser and the Nym gateways. After the balances were in, the relay went dead without closing its connections. In three runs the wallet was on a new exit after 57, 57 and 39 seconds, and had read the balances on both chains again after 81, 78 and 53 seconds, without a reload and without a new unlock. Only the web wallet does this; the command line tools keep the exit they start with.
 
 Moving has a cost: the read RPC sees the same wallet address from both exits, so it can tie the two together. A broadcast never uses either of them.
 
@@ -503,12 +499,12 @@ The Muffle Test Token (MTT) lets anyone test token transfers without asking for 
 
 ### 10.3 Tests
 
-78 automated tests cover the fail-closed behaviour, the single retry, the host allow-list, the in-flight limit, the static ban on network calls outside `net.ts`, the CSP, the keystore, testnet-only chains, the log query range, the connection ledger, the exit check, the UDP bypass, the RPC endpoint's origin rule, a failed balance read, the report format with its p95, the socket lock (a blocked connect, every form of `Socket#connect` arguments, Node restored afterwards, only listed gateways let through), the separate exit for each broadcast (a shared exit is refused, and nothing is sent when no other is found), replacing an exit that is slow, silent or dead, and where `muffle mcp` sends each kind of request. GitHub Actions runs them on every push, then builds the site and runs the browser leak test with its control run. We also ran a browser test script against the production build: 54 checks from creating a wallet to sending, minting, bridging, the leak test, Reveal and a new exit. Its most recent run passed 53; the one failure was the script looking for the exit country before the lookup had returned. The script drives a local Chrome with our test key, so it is not part of the repository.
+82 automated tests cover the fail-closed behaviour, the single retry, the host allow-list, the in-flight limit, the static ban on network calls outside `net.ts`, the CSP, the keystore, testnet-only chains, the log query range, the connection ledger, the exit check, the UDP bypass, the RPC endpoint's origin rule, a failed balance read, the report format with its p95, the socket lock (a blocked connect, every form of `Socket#connect` arguments, Node restored afterwards, only listed gateways let through), the separate exit for each broadcast (a shared exit is refused, and nothing is sent when no other is found), replacing an exit that is slow, silent or dead, and where `muffle mcp` sends each kind of request. GitHub Actions runs them on every push, then builds the site and runs the browser leak test with its control run. We also ran a browser test script against the production build: 54 checks from creating a wallet to sending, minting, bridging, the leak test, Reveal and a new exit. Its most recent run passed 53; the one failure was the script looking for the exit country before the lookup had returned. The script drives a local Chrome with our test key, so it is not part of the repository.
 
 ## 11. Limitations
 
 - **The wallet is testnet only.** It refuses other chain ids. Mainnet appears only in the CLI: reads in the routing report, and `muffle mainnet-proof`, which sends one zero-value transfer to its own address from a separate key. A mainnet wallet needs a review of the RPC providers and a decision on how to fund the user's first transaction without linking it to their identity.
-- **Latency and exits vary.** Tunnel setup ranged from 15 to 59 seconds in our tests. Once, five exits in a row failed to answer and setup failed; the wallet now tries up to ten. An exit that is slow, silent or dead is replaced on its own (section 5.6), which took 29 seconds in our test. When no exit can be reached, for example on a network that blocks port 9001, the wallet says so and offers a reconnect.
+- **Latency and exits vary.** Tunnel setup ranged from 15 to 59 seconds in our tests. Once, five exits in a row failed to answer and setup failed; the wallet now tries up to ten. An exit that is slow, silent or dead is replaced on its own (section 5.6), which took 39 to 57 seconds in our three tests. When no exit can be reached, for example on a network that blocks port 9001, the wallet says so and offers a reconnect.
 - **The exit sees destinations.** The exit gateway knows which RPC host is being contacted and sees an encrypted TLS stream. Request sizes and timing at the exit are not padded by Muffle.
 - **The page host and nym-api see the user's IP.** The page host sees it once when the page loads; running `muffle serve` locally removes that. If the browser has dropped the Nym client from its cache by the time you send, it is fetched from the page host again. nym-api sees it when the tunnel fetches the gateway list, as for every Nym client.
 - **The browser is not the page.** Muffle routes the page's own requests. The browser's own traffic and other tabs are untouched. Explorer links open outside the mixnet, and the wallet says so next to them.
