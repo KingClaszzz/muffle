@@ -505,6 +505,29 @@ select.input {
   padding-top: calc(var(--m) * 16);
 }
 
+/* Sections with a moving ground (backdrop.ts). The canvas runs the full width of the window behind the content. */
+.moving {
+  position: relative;
+  isolation: isolate;
+}
+
+.backdrop {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 50%;
+  width: 100vw;
+  height: calc(100% + var(--m) * 8);
+  translate: -50% 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+  mask-image: linear-gradient(transparent, #000 calc(var(--m) * 12), #000 calc(100% - var(--m) * 12), transparent);
+}
+
+.close .backdrop {
+  height: 100%; /* the footer starts right below */
+}
+
 .section-head {
   display: grid;
   gap: calc(var(--m) * 2);
@@ -648,6 +671,10 @@ select.input {
   font-variant-ligatures: none; /* JetBrains Mono would draw !== as one glyph */
 }
 
+.two-col > .code {
+  white-space: pre-wrap; /* a line cut off at the edge reads as broken */
+}
+
 .code .c-muted {
   color: var(--muted);
 }
@@ -695,7 +722,7 @@ select.input {
   gap: calc(var(--m) * 3);
 }
 
-/* Evidence: real code and two outside records, each on a bezel that leans a degree or two toward the pointer. */
+/* Evidence: real code and two outside records, each on a bezel. */
 
 .proof-grid {
   display: grid;
@@ -719,26 +746,17 @@ select.input {
   padding: calc(var(--m) * 3);
   border: 2px solid var(--line);
   background: var(--panel);
-  transition:
-    transform 400ms var(--ease-out),
-    border-color 150ms ease;
 }
 
-/* Pointer feedback. Cards tilt toward the pointer (set in Landing.tsx) and their title line stands a little in front,
-   so the two layers slide apart. Rows get the square cursor of an arcade menu, in the gutter, so no text moves. */
+/* Pointer feedback. A card stands off the page and shows its side (set in Landing.tsx); a report part only lifts. Rows
+   get the square cursor of an arcade menu, in the gutter, so no text moves. */
 .proof-face,
+.two-col > .code,
 .parts li {
-  transform-style: preserve-3d;
-}
-
-.parts li,
-.two-col > .code {
-  transition: transform 400ms var(--ease-out);
-}
-
-.proof-head,
-.part-verdict {
-  transition: transform 400ms var(--ease-out);
+  transition:
+    transform 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out),
+    border-color 150ms ease;
 }
 
 .parts li::before {
@@ -782,14 +800,14 @@ select.input {
 
 @media (hover: hover) and (pointer: fine) {
   .proof-face:hover,
+  .two-col > .code:hover {
+    border-color: var(--edge);
+  }
   .panel:hover {
     border-color: var(--rail);
   }
-  .proof-face:hover .proof-head {
-    transform: translateZ(24px);
-  }
-  .parts li:hover .part-verdict {
-    transform: translateZ(12px);
+  .parts li:hover {
+    transform: translateY(-4px);
   }
   .parts li:hover::before {
     transform: none;
@@ -898,10 +916,9 @@ select.input {
       animation-timeline: view();
       animation-range: entry 0% entry 70%;
     }
-    /* The two records beside the code swing in on their outer edge, like cards dealt onto the table. */
+    /* The two records beside the code slide in from the right. */
     .proof-stack .rise {
-      transform-origin: 100% 50%;
-      animation-name: swing;
+      animation-name: slide;
     }
     /* Verdicts flip down into place like a split-flap scoreboard, one column after the next. */
     .flap {
@@ -914,9 +931,9 @@ select.input {
   }
 }
 
-@keyframes swing {
+@keyframes slide {
   from {
-    transform: perspective(1200px) rotateY(-16deg) translateX(32px);
+    transform: translateX(24px);
     opacity: 0.25;
   }
   to {
@@ -940,7 +957,7 @@ select.input {
 
 @keyframes rise {
   from {
-    transform: perspective(1200px) rotateX(10deg) translateY(24px);
+    transform: translateY(24px);
     opacity: 0.25;
   }
   to {
@@ -1576,8 +1593,11 @@ select.input {
 }
 
 .boot {
+  display: grid;
+  justify-items: start;
+  gap: calc(var(--m) * 3);
   padding: calc(var(--m) * 6);
-  font-family: var(--display);
+  font: 400 1.5rem / 1.3 var(--display);
 }
 
 @media (max-width: 960px) {
@@ -1635,14 +1655,17 @@ select.input {
   .tab,
   .steps li,
   .proof-face,
+  .two-col > .code,
+  .parts li,
   .parts li::before,
-  .proof-head,
-  .part-verdict,
   .board td:first-child::before,
   .log td:first-child::before,
   .tx-list li::before,
   .origins li::before {
     transition: none;
+  }
+  .parts li:hover {
+    transform: none;
   }
 }
 

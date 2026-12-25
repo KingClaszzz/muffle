@@ -6,9 +6,9 @@ import type { Client } from './nym';
 
 export type TunnelState =
   | { state: 'off' }
-  | { state: 'starting'; since: number }
+  | { state: 'starting'; since: number; lost?: string } // lost: why the tunnel before this one ended
   | { state: 'ready'; setupMs: number; since: number; session: string }
-  | { state: 'failed'; error: string };
+  | { state: 'failed'; error: string; final?: true }; // final: other exits were tried too
 
 let current: TunnelState = { state: 'off' };
 const listeners = new Set<(s: TunnelState) => void>();
@@ -36,7 +36,14 @@ function randomId() {
 // Some exits (IP packet routers) do not answer the handshake; the client rotates to the next one. The library's default
 // gave up after five in our browser test on 16 Dec 2026, so allow more. mix-fetch allows one setupMixTunnel per WASM
 // instance, so every further tunnel comes from openTunnel() below, which loads another instance.
-const SETUP = { iprMaxAttempts: 10, iprAttemptTimeoutMs: 15_000 };
+//
+// Names are looked up inside the tunnel. The library asks 9.9.9.9 first, but on 25 Dec 2026 that resolver had no answer
+// for the BSC testnet read RPC, so every first balance read lost 5 to 8 s before the next one was tried. Ask it last.
+const SETUP = {
+  iprMaxAttempts: 10,
+  iprAttemptTimeoutMs: 15_000,
+  dohEndpoints: ['https://1.1.1.1/dns-query', 'https://8.8.8.8/dns-query', 'https://9.9.9.9/dns-query'],
+};
 
 /**
  * Bring the first tunnel up, once per page or process. A fresh random client id means a fresh Nym identity, so a reload
@@ -49,8 +56,11 @@ export async function startTunnel(): Promise<void> {
   try {
     mod ??= await import('./nym');
     await mod.setupMixTunnel({ clientId: randomId(), ...SETUP });
-    useAsMain(wrap(mod, Date.now() - since));
+    const t = wrap(mod, Date.now() - since);
+    if (main || tunnelState().state === 'off') t.close(); // a tunnel opened next to it answered first, or it was stopped
+    else useAsMain(t);
   } catch (err) {
+    if (main) return;
     setMixFetch(null);
     set({ state: 'failed', error: err instanceof Error ? err.message : String(err) });
     throw err;
@@ -94,6 +104,10 @@ export function useAsMain(t: SideTunnel) {
   left.forEach((reject) => reject(new ExitSwitched()));
   old.close();
 }
+
+/** Say that a tunnel is being replaced (switchexit.ts), or that no replacement was found. */
+export const reconnecting = (lost: string) => set({ state: 'starting', since: Date.now(), lost });
+export const giveUp = (error: string) => set({ state: 'failed', error, final: true });
 
 /** A second tunnel next to the main one, with its own identity and so its own exit. */
 export async function openTunnel(): Promise<SideTunnel> {

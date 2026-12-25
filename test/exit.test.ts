@@ -4,7 +4,7 @@ import { BlockedConnection, watchSockets } from '../src/cli/bypass';
 import { routed, setMixFetch } from '../src/core/net';
 import { ANSWER_MS, findExit } from '../src/core/sendexit';
 import { matchGateways } from '../src/core/services';
-import { SILENT_MS, switchSilentExit } from '../src/core/switchexit';
+import { SILENT_MS, switchExit } from '../src/core/switchexit';
 import { stopTunnel, tunnelState, useAsMain, type SideTunnel } from '../src/core/tunnel';
 
 const tunnel = () => ({ fetch: vi.fn(), tunnel: 'broadcast', setupMs: 1, status: async () => ({ state: 'ready' }), alive: async () => true, close: vi.fn() }) as unknown as SideTunnel & { close: ReturnType<typeof vi.fn> };
@@ -80,7 +80,7 @@ describe('a main exit that never answers', () => {
       if (!next) throw new Error('none');
       return { ...next, ip: '2.2.2.2' };
     });
-    off = switchSilentExit(find);
+    off = switchExit(find);
     const first = { ...tunnel(), fetch } as unknown as SideTunnel & { close: ReturnType<typeof vi.fn> };
     useAsMain(first);
     return { first, find };

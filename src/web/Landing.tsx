@@ -1,8 +1,9 @@
 import { CHAINS } from '../core/chains';
 import { FLOWS, flow } from '../core/flows';
-import { Fragment, useEffect, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { ROUTED_HOSTS } from '../core/flows';
 import type { BypassRow } from '../core/report';
+import { mountBackdrop } from './backdrop';
 import { MTT, REPO, agent, box, coldRange, control, door, identity, leak, leakNode, mainnetProof, netlog, nymNode, onchain, replay, report, runDate, scores, seconds, short } from './data';
 import { fine, LaneView, Reveal } from './parts';
 
@@ -51,6 +52,13 @@ const Flap = ({ c, children }: { c: number; children: ReactNode }) => (
   </span>
 );
 
+// The moving ground of a section; see backdrop.ts. It has to be a direct child of the section it fills.
+function Backdrop() {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => mountBackdrop(canvas.current!), []);
+  return <canvas ref={canvas} className="backdrop" aria-hidden="true" />;
+}
+
 const NETWORK: Record<string, string> = { 'bsc-testnet': 'BSC testnet', 'opbnb-testnet': 'opBNB testnet', bsc: 'BSC mainnet', ethereum: 'Ethereum' };
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const refusedHosts = [...new Set(agent.refused.map((r) => r.host))];
@@ -86,17 +94,20 @@ const PARTS = [
 ];
 
 export function Landing() {
-  // Cards tilt up to 3 degrees toward a fine pointer; nothing on touch or with reduced motion.
+  // A card under a fine pointer stands a few pixels off the page and shows its side: always some of the bottom, and the
+  // left or right one, whichever is away from the pointer. It never turns. Nothing on touch or with reduced motion.
   useEffect(() => {
     if (!fine()) return;
-    const offs = [...document.querySelectorAll<HTMLElement>('.proof-face, .parts li, .two-col > .code')].map((el) => {
+    const offs = [...document.querySelectorAll<HTMLElement>('.proof-face, .two-col > .code')].map((el) => {
       const move = (e: PointerEvent) => {
         const r = el.getBoundingClientRect();
-        const x = (e.clientX - r.left) / r.width - 0.5;
-        const y = (e.clientY - r.top) / r.height - 0.5;
-        el.style.transform = `perspective(900px) rotateX(${(-y * 6).toFixed(2)}deg) rotateY(${(x * 6).toFixed(2)}deg)`;
+        // Whole canvas pixels of 2px, so the side is cut in steps like everything else here.
+        const x = Math.round((0.5 - (e.clientX - r.left) / r.width) * 6);
+        const y = 3 - Math.round(((e.clientY - r.top) / r.height) * 2);
+        el.style.transform = `translate(${-x}px, ${-y * 2}px)`;
+        el.style.boxShadow = [1, 2, 3].map((n) => `${Math.round((x * n) / 3) * 2}px ${Math.round((y * n) / 3) * 2}px 0 var(--rail)`).join(', ');
       };
-      const leave = () => (el.style.transform = '');
+      const leave = () => (el.style.transform = el.style.boxShadow = '');
       el.addEventListener('pointermove', move);
       el.addEventListener('pointerleave', leave);
       return () => {
@@ -218,7 +229,8 @@ export function Landing() {
       </header>
 
       <main className="wrap">
-        <section className="section" id="report" aria-labelledby="report-h">
+        <section className="section moving" id="report" aria-labelledby="report-h">
+          <Backdrop />
           <div className="section-head">
             <h2 id="report-h">The routing report, in four parts</h2>
             <p>
@@ -343,7 +355,8 @@ export function Landing() {
           </div>
         </section>
 
-        <section className="section" id="exits" aria-labelledby="exits-h">
+        <section className="section moving" id="exits" aria-labelledby="exits-h">
+          <Backdrop />
           <div className="two-col">
             <div className="section-head">
               <h2 id="exits-h">Every transaction gets its own exit</h2>
@@ -587,7 +600,8 @@ export function Landing() {
         </section>
 
         {box && (
-          <section className="section" id="box" aria-labelledby="box-h">
+          <section className="section moving" id="box" aria-labelledby="box-h">
+            <Backdrop />
             <div className="two-col">
               <div className="section-head">
                 <h2 id="box-h">Then we took away every other way out</h2>
@@ -755,7 +769,8 @@ export function Landing() {
           </div>
         </section>
 
-        <section className="section" id="rpc" aria-labelledby="rpc-h">
+        <section className="section moving" id="rpc" aria-labelledby="rpc-h">
+          <Backdrop />
           <div className="two-col">
             <div className="section-head">
               <h2 id="rpc-h">Lend the routing to any wallet</h2>
@@ -888,7 +903,8 @@ export function Landing() {
           <p className="small muted">Explorer links open directly, outside the mixnet: the explorer sees your IP and the transaction you open.</p>
         </section>
 
-        <section className="close" aria-labelledby="close-h">
+        <section className="close moving" aria-labelledby="close-h">
+          <Backdrop />
           <h2 id="close-h">Press start</h2>
           <p className="muted">A new testnet wallet, made and encrypted on this device. No server, no account, no analytics.</p>
           <a className="btn btn-primary mag" href="/wallet">

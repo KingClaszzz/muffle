@@ -2,13 +2,13 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import { isAddress, type Address, type Hex, type LocalAccount } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { depositToOpbnb, OPBNB_TESTNET_BRIDGE } from '../core/bridge';
-import { CHAINS, type ChainKey } from '../core/chains';
+import { CHAINS, reader, type ChainKey } from '../core/chains';
 import { seal, unseal, type Sealed } from '../core/keystore';
 import { events, onEvent, onStart, type NetEvent } from '../core/net';
 import { ROUTED_HOSTS } from '../core/flows';
-import { bnbUsd, exitCountry, exitIp, exitNode, type ExitNode } from '../core/services';
-import { broadcasts, prepareSendExit } from '../core/sendexit';
-import { SILENT_MS, switchSilentExit } from '../core/switchexit';
+import { bnbUsd, exitCountry, exitNode, type ExitNode } from '../core/services';
+import { broadcasts, prepareSendExit, readExit } from '../core/sendexit';
+import { SILENT_MS, SLOW_MS, switchExit } from '../core/switchexit';
 import { onTunnel, startTunnel, stopTunnel, tunnelState, type TunnelState } from '../core/tunnel';
 import { balances, mintTest, receipt, send, tokenTransfers, warmSend, type Balance, type Step, type Transfer } from '../core/wallet';
 import { MTT, nymNode, seconds, short } from './data';
@@ -24,6 +24,7 @@ const CHAIN_KEYS: ChainKey[] = ['bsc', 'opbnb'];
 
 type HistoryItem = { chain: ChainKey; hash: Hex; what: string; at: number; status: 'pending' | 'success' | 'reverted' };
 type Exit = { ip: string; country?: string; node?: ExitNode | null } | null;
+type Balances = Partial<Record<ChainKey, Balance[]>>; // a chain is missing until it has been read
 
 function loadSealed(): Sealed | null {
   try {
@@ -72,7 +73,14 @@ function useEvents() {
 
 function useHistory(address: Address) {
   const key = `muffle.history.${address.toLowerCase()}`;
-  const [items, setItems] = useState<HistoryItem[]>(() => JSON.parse(localStorage.getItem(key) ?? '[]'));
+  const [items, setItems] = useState<HistoryItem[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
   const record = useCallback(
     (h: HistoryItem) =>
       setItems((list) => {
@@ -92,9 +100,11 @@ export default function Wallet() {
   const [exit, setExit] = useState<Exit>(null);
   const [lane, setLane] = useState<Lane | null>(null);
   const session = tunnel.state === 'ready' ? tunnel.session : null;
+  const unlocked = useRef(false);
+  unlocked.current = !!account;
 
   useEffect(() => {
-    const off = switchSilentExit();
+    const off = switchExit();
     startTunnel().catch(() => {});
     return off;
   }, []);
@@ -103,15 +113,25 @@ export default function Wallet() {
     setExit(null);
     if (!session) return;
     let live = true;
-    exitIp()
-      .then((ip) => {
-        if (!live) return;
-        setExit({ ip });
-        // Each shows as soon as it arrives; the nym-api list is large and often the slower one.
-        exitCountry().then((country) => live && setExit((e) => e && e.ip === ip ? { ...e, country } : e), () => {});
-        exitNode(ip).then((node) => live && setExit((e) => e && e.ip === ip ? { ...e, node } : e), () => {});
-      })
-      .catch(() => {});
+    // Ask until the server answers: one lost request must not leave this empty for the whole session.
+    const ask = async <T,>(fn: () => Promise<T>, then: (x: T) => void) => {
+      while (live) {
+        try {
+          const x = await fn();
+          return void (live && then(x));
+        } catch {
+          await new Promise((r) => setTimeout(r, 4_000));
+        }
+      }
+    };
+    // Connect to both read RPCs while the user is still typing a password, so the balances are quick once they are in.
+    if (!unlocked.current) CHAIN_KEYS.forEach((c) => reader(c).getBlockNumber().catch(() => {}));
+    ask(readExit, (ip) => {
+      setExit({ ip });
+      // Each shows as soon as it arrives; the nym-api list is large and often the slower one.
+      ask(exitCountry, (country) => setExit((e) => (e?.ip === ip ? { ...e, country } : e)));
+      exitNode(ip).then((node) => live && setExit((e) => (e?.ip === ip ? { ...e, node } : e)), () => {});
+    });
     return () => {
       live = false;
     };
@@ -149,7 +169,7 @@ export default function Wallet() {
       <main className="app-grid">
         <div className="col">
           {account ? (
-            <Account account={account} session={session} ready={tunnel.state === 'ready'} failed={tunnel.state === 'failed'} />
+            <Account account={account} ready={tunnel.state === 'ready'} failed={tunnel.state === 'failed'} />
           ) : sealed ? (
             <Unlock
               sealed={sealed}
@@ -248,13 +268,20 @@ function TunnelStatus({ tunnel, exit }: { tunnel: TunnelState; exit: Exit }) {
     return (
       <div className="status" role="status">
         <strong className="wait">
-          Connecting to the mixnet,{' '}
+          {tunnel.lost ? 'Connecting through another exit' : 'Connecting to the mixnet'},{' '}
           <span className="fig" aria-hidden="true">
             {Math.max(0, Math.floor((now - tunnel.since) / 1000))} s
           </span>
         </strong>
         <span className="muted">
-          {now - tunnel.since > 40_000 ? 'Taking longer than usual: some exits do not answer, and Muffle tries up to ten.' : 'Usually 10 to 40 s.'} Nothing is sent until it is up.
+          {now - tunnel.since > 45_000
+            ? 'Taking longer than usual. Some networks block Nym (port 9001); another network or a phone hotspot may work.'
+            : tunnel.lost
+              ? 'The last one stopped working. No need to reload.'
+              : now - tunnel.since > SLOW_MS
+                ? 'This exit is slow, so Muffle is trying a second one next to it.'
+                : 'Usually 10 to 30 s.'}{' '}
+          Nothing is sent until it is up.
         </span>
       </div>
     );
@@ -265,11 +292,9 @@ function TunnelStatus({ tunnel, exit }: { tunnel: TunnelState; exit: Exit }) {
           Tunnel up in <span className="fig">{seconds(tunnel.setupMs)}</span>, waiting for the first reply
         </strong>
         <span className="muted">
-          {now - tunnel.since > 120_000
-            ? 'No exit has answered yet. New exit reloads the page and starts again.'
-            : now - tunnel.since > SILENT_MS
-            ? 'This exit is not answering, so Muffle is opening another one. Your requests move to it on their own.'
-            : 'The first request to each server sets up TLS across the mixnet, often 10 to 30 s.'}
+          {now - tunnel.since > SILENT_MS
+            ? 'This exit is slow to answer, so Muffle is trying another one. Your requests move to it on their own.'
+            : 'The first request to each server sets up TLS across the mixnet, often 5 to 15 s.'}
         </span>
       </div>
     );
@@ -295,7 +320,10 @@ function TunnelStatus({ tunnel, exit }: { tunnel: TunnelState; exit: Exit }) {
     return (
       <div className="status" role="alert">
         <strong className="bad">The mixnet connection failed</strong>
-        <span className="muted">{tunnel.error}. Nothing is sent until you reconnect.</span>
+        <span className="muted">
+          No Nym exit could be reached. Some networks block Nym (port 9001): try another network or a phone hotspot, then Reconnect. Nothing is sent meanwhile.
+        </span>
+        <span className="small muted host">Details: {tunnel.error}</span>
       </div>
     );
   return (
@@ -589,8 +617,8 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'history', label: 'History' },
 ];
 
-function Account({ account, session, ready, failed }: { account: LocalAccount; session: string | null; ready: boolean; failed: boolean }) {
-  const [bal, setBal] = useState<Record<ChainKey, Balance[]> | null>(null);
+function Account({ account, ready, failed }: { account: LocalAccount; ready: boolean; failed: boolean }) {
+  const [bal, setBal] = useState<Balances>({});
   const [balAt, setBalAt] = useState<number | null>(null);
   const [balErr, setBalErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -602,25 +630,30 @@ function Account({ account, session, ready, failed }: { account: LocalAccount; s
   const refresh = useCallback(async () => {
     setLoading(true);
     setBalErr(null);
-    try {
-      const [bsc, opbnb] = await Promise.all([balances('bsc', account.address, [MTT.bsc]), balances('opbnb', account.address, [MTT.opbnb])]);
-      setBal({ bsc, opbnb });
-      setBalAt(Date.now());
-    } catch (e) {
-      setBalErr(message(e));
-    } finally {
-      setLoading(false);
-    }
+    // Each chain shows as soon as it answers, and one that does not answer never hides the other.
+    const missed = await Promise.all(
+      CHAIN_KEYS.map((c) =>
+        balances(c, account.address, [MTT[c]]).then(
+          (b) => setBal((x) => ({ ...x, [c]: b })),
+          () => CHAINS[c].name,
+        ),
+      ),
+    );
+    const names = missed.filter(Boolean);
+    if (names.length) setBalErr(`${names.join(' and ')} did not answer. Trying again.`);
+    if (names.length < CHAIN_KEYS.length) setBalAt(Date.now());
+    setLoading(false);
   }, [account.address]);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  // A read that gave up on the old exit is worth trying again once Muffle has moved to another one.
   useEffect(() => {
-    if (session && balErr) refresh();
-  }, [session]);
+    if (!balErr || !ready) return;
+    const t = setTimeout(refresh, 4_000);
+    return () => clearTimeout(t);
+  }, [balErr, ready, refresh]);
 
   // Low-priority requests wait for the first balance read, so they do not take the few in-flight slots while every
   // host is still cold (the first request to a new host through the mixnet can take 10 to 20 s).
@@ -668,7 +701,7 @@ function Account({ account, session, ready, failed }: { account: LocalAccount; s
           {CHAIN_KEYS.map((c) => (
             <div className="bal" key={c}>
               <h3>{CHAINS[c].name}</h3>
-              {bal ? (
+              {bal[c] ? (
                 bal[c].map((b) => (
                   <div className="bal-row" key={b.symbol}>
                     {/* Keyed by value, so a changed balance mounts again and runs its tick. */}
@@ -692,7 +725,7 @@ function Account({ account, session, ready, failed }: { account: LocalAccount; s
           ) : balAt ? (
             `Read through the mixnet ${Math.max(0, Math.round((now - balAt) / 1000))} s ago.`
           ) : ready ? (
-            'Reading through the mixnet. The first request to each server can take 10 to 30 s.'
+            'Reading through the mixnet. The first request to each server can take 5 to 15 s.'
           ) : (
             'Waiting for the mixnet before the first read.'
           )}{' '}
@@ -700,7 +733,7 @@ function Account({ account, session, ready, failed }: { account: LocalAccount; s
         </p>
       </section>
 
-      {bal && CHAIN_KEYS.every((c) => bal[c].every((b) => Number(b.formatted) === 0)) && (
+      {CHAIN_KEYS.every((c) => bal[c]?.every((b) => b.raw === 0n)) && (
         <div className="panel">
           <p className="small">
             This address has no test BNB yet.{' '}
@@ -759,7 +792,7 @@ function SendForm({
   start,
 }: {
   account: LocalAccount;
-  bal: Record<ChainKey, Balance[]> | null;
+  bal: Balances;
   can: boolean;
   ready: boolean;
   warm: boolean;
@@ -771,7 +804,7 @@ function SendForm({
   const [amount, setAmount] = useState('');
 
   const [exit, setExit] = useState<string | null>(null);
-  const gas = !!bal?.[chain].some((b) => b.symbol === 'tBNB' && b.raw > 0n);
+  const gas = !!bal[chain]?.some((b) => b.symbol === 'tBNB' && b.raw > 0n);
 
   // Open the next transaction's own exit now, and its connections to the broadcast RPCs, so the send does not wait for them.
   useEffect(() => {
@@ -785,7 +818,7 @@ function SendForm({
     };
   }, [chain, ready, warm, gas]);
 
-  const have = bal?.[chain].find((b) => b.symbol === asset);
+  const have = bal[chain]?.find((b) => b.symbol === asset);
   const toErr = to && !isAddress(to) ? 'That is not a valid address.' : null;
   const amtErr = amountError(amount, have);
   const ok = can && isAddress(to) && !!amount && !amtErr;
@@ -851,8 +884,8 @@ function SendForm({
   );
 }
 
-function Receive({ account, bal, can, start }: { account: LocalAccount; bal: Record<ChainKey, Balance[]> | null; can: boolean; start: Start }) {
-  const gas = (c: ChainKey) => Number(bal?.[c].find((b) => b.symbol === 'tBNB')?.formatted ?? 0) > 0;
+function Receive({ account, bal, can, start }: { account: LocalAccount; bal: Balances; can: boolean; start: Start }) {
+  const gas = (c: ChainKey) => (bal[c]?.find((b) => b.symbol === 'tBNB')?.raw ?? 0n) > 0n;
   return (
     <div className="form">
       <p>Send tBNB or MTT to this address on BSC testnet or opBNB testnet.</p>
@@ -875,7 +908,7 @@ function Receive({ account, bal, can, start }: { account: LocalAccount; bal: Rec
           </button>
         ))}
       </div>
-      {bal && !CHAIN_KEYS.every(gas) && (
+      {CHAIN_KEYS.some((c) => bal[c] && !gas(c)) && (
         <p className="small muted">Minting needs a little tBNB for gas on that chain, and this address has none there yet.</p>
       )}
       <p className="small">
@@ -887,9 +920,9 @@ function Receive({ account, bal, can, start }: { account: LocalAccount; bal: Rec
   );
 }
 
-function BridgeForm({ account, bal, can, start }: { account: LocalAccount; bal: Record<ChainKey, Balance[]> | null; can: boolean; start: Start }) {
+function BridgeForm({ account, bal, can, start }: { account: LocalAccount; bal: Balances; can: boolean; start: Start }) {
   const [amount, setAmount] = useState('');
-  const have = bal?.bsc.find((b) => b.symbol === 'tBNB');
+  const have = bal.bsc?.find((b) => b.symbol === 'tBNB');
   const err = amountError(amount, have);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -1044,6 +1077,7 @@ function Requests() {
   const mixnet = list.filter((e) => e.route === 'mixnet');
   const replied = mixnet.filter((e) => e.status !== 'error' && e.status < 400).length;
   const direct = list.length - mixnet.length;
+  const nodeList = list.filter((e) => e.flow === 'nym-topology').length; // names the exit's node; holds nothing about the wallet
   const recent = list.slice(-10).reverse();
   return (
     <section className="panel" aria-labelledby="req-h">
@@ -1051,7 +1085,9 @@ function Requests() {
         <h2 id="req-h">Requests</h2>
         <span className="small">
           <span className="c-green">{replied} replied through the mixnet</span>
-          {mixnet.length > replied && <span className="c-danger">, {mixnet.length - replied} failed</span>}, <span className={direct ? 'c-yellow' : 'muted'}>{direct} direct</span>
+          {mixnet.length > replied && <span className="muted">, {mixnet.length - replied} got no reply</span>}, <span className={direct > nodeList ? 'c-yellow' : 'muted'}>
+            {direct} direct{direct > 0 && direct === nodeList && " (Nym's public node list)"}
+          </span>
         </span>
       </div>
       {recent.length === 0 ? (

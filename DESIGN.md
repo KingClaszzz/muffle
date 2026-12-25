@@ -288,7 +288,7 @@ Flat, with tonal layering. The ground (#07060f) carries the page; wallet panels 
 
 ### Named Rules
 
-**The Flat Cabinet Rule.** Nothing floats: no shadows, no glow halos, no gradients, no blur. A pressed control moves down 2px; a layered element gets a border, not a shadow.
+**The Flat Cabinet Rule.** Nothing floats: no soft shadows, no glow halos, no gradients, no blur. A pressed control moves down 2px; a layered element gets a border, not a shadow. One exception: a card under the pointer shows a solid Rail Violet side, cut in 2px steps, like a key cap.
 
 ## Shapes
 
@@ -403,15 +403,16 @@ Motion explains where something came from or confirms that something changed. Ev
 
 - **Headline:** on load each word of the hero headline stands up from the floor, hinged on its baseline (rotateX from -80°, 560ms each, 70ms apart), then the sentence and the actions rise in. Once per visit.
 - **Parallax:** while the hero scrolls away, the lane drifts down 22svh and tips back 14°, so it moves slower than the text over it and recedes like a cabinet screen. Scroll-driven, so it costs no script.
-- **Rows and panels:** flow table rows rise 16px as each reaches the screen; landing proof panels tip up from the floor (`rise`). The two records beside the code swing in on their outer edge instead (`swing`, rotateY from -16°). Driven by the scroll position, so the stagger comes from the layout, not from timers.
+- **Rows and panels:** flow table rows rise 16px as each reaches the screen; landing proof panels rise 24px (`rise`). The two records beside the code come in 24px from the right instead (`slide`). Panels never turn. Driven by the scroll position, so the stagger comes from the layout, not from timers.
 - **Split-flap verdicts:** in the leak, "who sees your IP" and score tables, each verdict or figure flips down into place (rotateX from -90°) as its row scrolls up, one column after the next, like a departures board. Scroll-driven.
 - **Print:** the net.ts excerpt is revealed top to bottom in twenty hard steps, like a terminal printing. The timeline is named on the `<pre>`, because the `<pre>` scrolls sideways.
 - **Magnetic actions:** the landing's two calls to action follow a fine pointer by at most 3px across and 2px down, through `translate`, so the 2px press still works. Only those buttons; wallet controls never move.
-- **Card tilt:** the report parts, the proof panels and the RPC code block tilt up to 3° toward a fine pointer, and the title line stands 12px to 24px in front, so the layers slide apart. The rail over a report part fills with cyan in twelve hard steps.
+- **Card lift:** a proof panel or the RPC code block under a fine pointer moves at most 3px sideways and 6px up, and shows its side: always some of the bottom, and the left or right one, whichever is away from the pointer. It never turns. A report part only lifts 4px, and the rail over it fills with cyan in twelve hard steps.
+- **Moving ground:** behind five landing sections (report, exits, box, rpc, close) a worn grid of 40px cells carries packets, one cell every 90ms. A packet keeps to its row until one of three mix columns, then leaves on another row. Most are cover traffic in Rail Violet; about a third carry a flow colour. Cells under content are never drawn, so packets pass behind it. The cell under the pointer lights cyan. It runs only while the section is on screen.
 - **Row cursor:** the row under the pointer gets an 8px cyan square in the gutter, like the cursor of an arcade menu, and its dotted rule brightens to Rail Violet. No text moves. It runs in 120ms.
 - **Wallet pointer feedback:** a panel's border brightens to Rail Violet and log rows take the row cursor. The live lane leans toward the pointer while it is over the lane. Panels and forms never tilt.
 - **Wallet entrance:** panels come in 12px from below, 60ms apart, when the wallet opens. A balance that changed ticks down 4px in green and settles to white. A new request row slides in 6px from above.
-- **Reduced motion:** entrances become plain fades; parallax, print, rows, flaps, swing, tilt and magnetic movement are off.
+- **Reduced motion:** entrances become plain fades; parallax, print, rows, flaps, slide, card lift and magnetic movement are off, and the ground is a still grid.
 
 Rejected on purpose: animated gradients, liquid page transitions, morphing blobs and floating objects. They break the Flat Cabinet Rule.
 

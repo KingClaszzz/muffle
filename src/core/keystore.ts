@@ -30,9 +30,15 @@ export async function seal(secret: Hex, password: string): Promise<Sealed> {
 }
 
 export async function unseal(s: Sealed, password: string): Promise<Hex> {
-  const key = await derive(password, unb64(s.salt), s.iterations);
+  let key: CryptoKey, iv: Uint8Array, data: Uint8Array;
   try {
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(s.iv) as BufferSource }, key, unb64(s.data) as BufferSource);
+    [iv, data] = [unb64(s.iv), unb64(s.data)];
+    key = await derive(password, unb64(s.salt), s.iterations);
+  } catch {
+    throw new Error('The wallet saved in this browser is damaged. Remove it, then import your private key again.');
+  }
+  try {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, data as BufferSource);
     return new TextDecoder().decode(plain) as Hex;
   } catch {
     throw new Error('Wrong password.');

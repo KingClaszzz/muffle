@@ -4,7 +4,7 @@
 
 import type { FlowId } from './flows';
 import { exitIp } from './services';
-import { openTunnel, type SideTunnel } from './tunnel';
+import { onTunnel, openTunnel, type SideTunnel } from './tunnel';
 
 export type SendExit = SideTunnel & { ip: string };
 export type BroadcastRecord = { hash: string; flow: FlowId; readExit: string; sendExit: string; setupMs: number; at: number };
@@ -18,7 +18,14 @@ const used = new Set<string>();
 let next: Promise<SendExit> | null = null;
 let read: Promise<string> | null = null;
 
-/** The exit of the main tunnel, the one every read uses. It does not change while the tunnel is up. */
+// The reads moved to another tunnel, so ask again. A broadcast must not leave from the exit they used before, either.
+onTunnel((s) => {
+  if (s.state !== 'ready' || !read) return;
+  read.then((ip) => used.add(ip), () => {});
+  read = null;
+});
+
+/** The exit of the main tunnel, the one every read uses. */
 export function readExit(): Promise<string> {
   read ??= exitIp().catch((err) => {
     read = null;
@@ -29,7 +36,7 @@ export function readExit(): Promise<string> {
 
 type Deps = { open: () => Promise<SideTunnel>; ip: (t: SideTunnel) => Promise<string>; readIp: () => Promise<string>; used: ReadonlySet<string> };
 
-const inTime = (p: Promise<string>) => {
+export const inTime = <T>(p: Promise<T>) => {
   let t: ReturnType<typeof setTimeout>;
   const late = new Promise<never>((_, reject) => (t = setTimeout(() => reject(new Error('the exit did not answer')), ANSWER_MS)));
   return Promise.race([p, late]).finally(() => clearTimeout(t));
@@ -72,7 +79,7 @@ export const beforeSend = (method: unknown) => method === 'eth_estimateGas' || m
 export async function takeSendExit(): Promise<SendExit> {
   let t = await prepareSendExit();
   next = null;
-  if (!(await t.alive())) {
+  if (!(await t.alive()) || t.ip === (await readExit())) {
     t.close();
     t = await prepareSendExit();
     next = null;
